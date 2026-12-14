@@ -209,9 +209,9 @@ func runBlock(ctx context.Context, o blockOpts) error {
 			continue // not part of the matrix
 		}
 		cellNoTr := cellKey("", o.Workload, o.Payload, conc, o.Model)[1:]
-		if o.Model == modelMultiplexed && o.Workload == "streaming" && conc > profileStreamsPerConn {
+		if o.Model == modelMultiplexed && o.Workload == "streaming" && conc > contractStreamsPerConn {
 			appendLog(logPath, logLine{Kind: "skip", At: utcNow(), Key: cellNoTr, Text: fmt.Sprintf(
-				"%s: by design - one connection carries at most %d streams and a streaming call holds its stream for the whole run", cellNoTr, profileStreamsPerConn)})
+				"%s: by design - not part of the shared contract: the .NET SHM transport and Kestrel limit a connection to %d streams and a streaming call holds its stream for the whole run (Go's SHM and grpc-go's server declare no limit)", cellNoTr, contractStreamsPerConn)})
 			continue
 		}
 		for rep := 1; rep <= o.Reps; rep++ {
@@ -444,7 +444,7 @@ func expectedCells(p preset) []string {
 					if c >= 100 && pl > highConcurrencyMaxPayload {
 						continue
 					}
-					if m == modelMultiplexed && w == "streaming" && c > profileStreamsPerConn {
+					if m == modelMultiplexed && w == "streaming" && c > contractStreamsPerConn {
 						continue
 					}
 					for _, tr := range []string{transportSHM, transportUDS} {
@@ -485,7 +485,7 @@ func newDocument(o blockOpts, p preset) document {
 		Toolchain: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, CPU: detectCPU(),
 		Cores: cores, Threads: runtime.NumCPU(), Arm: o.Arm, ProcessModel: process,
 		ConcurrencyModels: map[string]string{
-			modelMultiplexed: "one client, one ClientConn and connection, N concurrent calls; SHM single-stream off; the SHM client opens at most 100 streams per connection, further calls queue for a slot",
+			modelMultiplexed: "one client, one ClientConn and connection, N concurrent calls; SHM single-stream off; neither SHM (data segment MaxStreams: none declared) nor grpc-go's UDS server limits streams per connection, so all N calls are concurrent streams",
 			modelClients:     "N ClientConns in one client process, each with its own connection and one call in flight; SHM single-stream on (shmsc.WithSingleStream); UDS one connection per ClientConn too",
 		},
 		ClientsRingBytesAtHighConcurrency: clientsRingHighConcurrency,

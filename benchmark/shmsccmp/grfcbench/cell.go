@@ -200,7 +200,7 @@ func shmHTTP2(c cellConfig, client, server map[string]any) map[string]any {
 		}
 		return nil
 	}
-	streams := num(client, "ClientMaxStreams")
+	var streams any = streamsOrNil(toInt(num(server, "DeclaredMaxStreams")))
 	if singleStream(c.Transport, c.Model) {
 		streams = 1
 	}
@@ -221,7 +221,7 @@ func shmHTTP2(c cellConfig, client, server map[string]any) map[string]any {
 		"notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables " +
 			"the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest " +
 			"DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection " +
-			"is the client's per-connection limit (1 in single-stream mode).",
+			"is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
 	}
 }
 
@@ -542,4 +542,12 @@ func makeOp(ctx context.Context, c cellConfig, client testgrpc.BenchmarkServiceC
 			}, nil
 	}
 	return nil, nil, fmt.Errorf("unknown workload %q", c.Workload)
+}
+
+// streamsOrNil maps "no declared limit" (0) to null in the results.
+func streamsOrNil(n int) any {
+	if n == 0 {
+		return nil
+	}
+	return n
 }

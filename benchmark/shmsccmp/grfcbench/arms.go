@@ -69,11 +69,16 @@ const (
 
 // SHM/H2-1 profile values (gRFC G3, "Connection preface and profile").
 const (
-	profileStreamWindow   = 32 << 20
-	profileConnWindow     = 1<<31 - 1
-	profileMaxFrame       = 1<<24 - 1
-	profileHPACKTable     = 4096
-	profileStreamsPerConn = 100
+	profileStreamWindow = 32 << 20
+	profileConnWindow   = 1<<31 - 1
+	profileMaxFrame     = 1<<24 - 1
+	profileHPACKTable   = 4096
+	// contractStreamsPerConn: the shared contract skips multiplexed streaming
+	// above this concurrency because the .NET SHM transport and Kestrel limit a
+	// connection to 100 streams. Go's SHM declares no limit (segment
+	// MaxStreams none) and grpc-go's server none by default; the skip is kept
+	// so the two languages measure the same cells.
+	contractStreamsPerConn = 100
 )
 
 // maxMessageBytes is the gRPC message size limit on both sides, both
@@ -141,8 +146,8 @@ func validateCell(c cellConfig) error {
 	if singleStream(c.Transport, c.Model) && perConn > 1 {
 		return fmt.Errorf("refusing single-stream SHM with %d calls on one connection", perConn)
 	}
-	if c.Model == modelMultiplexed && c.Workload == "streaming" && c.Concurrency > profileStreamsPerConn {
-		return fmt.Errorf("multiplexed streaming at concurrency %d does not exist: one connection carries at most %d streams", c.Concurrency, profileStreamsPerConn)
+	if c.Model == modelMultiplexed && c.Workload == "streaming" && c.Concurrency > contractStreamsPerConn {
+		return fmt.Errorf("multiplexed streaming at concurrency %d is not part of the contract (skipped above %d)", c.Concurrency, contractStreamsPerConn)
 	}
 	return nil
 }
@@ -151,7 +156,9 @@ func validateCell(c cellConfig) error {
 // Equal-arm alignment applies to UDS only: SHM has no per-connection
 // configuration under the profile, and the SHM transports would adopt these
 // options (they honour InitialWindowSize/InitialConnWindowSize and
-// MaxConcurrentStreams), moving SHM off its profile.
+// MaxConcurrentStreams), moving SHM off its profile. No stream limit is set
+// on UDS: Go's SHM declares none (data segment MaxStreams), so neither does
+// the aligned UDS (grpc-go's server default).
 func serverOptions(transportName, arm string) []grpc.ServerOption {
 	opts := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(maxMessageBytes),
@@ -161,7 +168,6 @@ func serverOptions(transportName, arm string) []grpc.ServerOption {
 		opts = append(opts,
 			grpc.InitialWindowSize(profileStreamWindow),
 			grpc.InitialConnWindowSize(profileConnWindow),
-			grpc.MaxConcurrentStreams(profileStreamsPerConn),
 		)
 	}
 	return opts

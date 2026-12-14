@@ -73,16 +73,12 @@ func officialArgs(c cellConfig, resultFile string) []string {
 		"-preconnect", "-g3report",
 		"-resultFile=" + resultFile,
 	}
-	switch {
-	case c.Transport == transportUDS && c.Arm == armEqual:
+	// Both transports keep benchmain's server stream limit (calls+1): the SHM
+	// server enforces it too, so the arms stay symmetric.
+	if c.Transport == transportUDS && c.Arm == armEqual {
 		args = append(args,
 			fmt.Sprintf("-initialWindowSize=%d", profileStreamWindow),
-			fmt.Sprintf("-initialConnWindowSize=%d", profileConnWindow),
-			fmt.Sprintf("-maxConcurrentStreams=%d", profileStreamsPerConn))
-	case c.Transport == transportSHM:
-		// benchmain would otherwise set the server's stream limit to
-		// calls+1, which the SHM server adopts; keep the profile's 100.
-		args = append(args, fmt.Sprintf("-maxConcurrentStreams=%d", profileStreamsPerConn))
+			fmt.Sprintf("-initialConnWindowSize=%d", profileConnWindow))
 	}
 	return args
 }
@@ -161,21 +157,26 @@ func runOfficialRep(ctx context.Context, o blockOpts, c cellConfig) cellResult {
 		res.StreamWindowBytes, res.MaxFrameBytes = s.StreamWindow, s.MaxFrame
 		res.HTTP2 = map[string]any{
 			"stream_window": s.StreamWindow, "connection_window": s.ConnWindow, "max_frame": s.MaxFrame,
-			"max_concurrent_streams_per_connection": profileStreamsPerConn, "hpack_dynamic_table": profileHPACKTable,
+			"max_concurrent_streams_per_connection": streamsOrNil(s.DeclaredMaxStreams), "hpack_dynamic_table": profileHPACKTable,
 			"notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
 		}
 	} else {
 		sw, cw, dyn := h2DefaultWindow, h2DefaultWindow, true
-		streams := any(nil)
+		// benchmain's server advertises calls+1 (calls per connection).
+		calls := c.Concurrency
+		if c.Model == modelClients {
+			calls = 1
+		}
+		streams := calls + 1
 		if c.Arm == armEqual {
-			sw, cw, dyn, streams = profileStreamWindow, profileConnWindow, false, profileStreamsPerConn
+			sw, cw, dyn = profileStreamWindow, profileConnWindow, false
 		}
 		res.StreamWindowBytes, res.MaxFrameBytes = sw, h2DefaultMaxFrame
 		res.HTTP2 = map[string]any{
 			"stream_window": sw, "connection_window": cw, "max_frame": h2DefaultMaxFrame, "dynamic_window_sizing": dyn,
 			"max_concurrent_streams_per_connection": streams, "hpack_dynamic_table": h2DefaultHPACK,
 			"notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS " +
-				"configuration back from the wire; see its http2 blocks. Default arm: benchmain's server stream limit is calls+1.",
+				"configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
 		}
 	}
 	return res

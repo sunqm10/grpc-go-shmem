@@ -1,199 +1,139 @@
-# grfcbench — cross-process benchmark data for gRFC G3
+# grfcbench - gRFC G3 benchmarks, Go
 
-This command produces the benchmark data cited in the Performance section of
-gRFC G3 (shared-memory transport). It exists because the in-process suite in
-the parent directory cannot answer the question the gRFC asks.
+Produces the Go data for gRFC G3 (shared-memory transport) with the same
+matrix, arms, presets and results format as the .NET implementation
+(`grpc-dotnet-shm`, `benchmark-shm/`), so the two languages can be compared
+cell by cell. Drive it with `../run_g3_matrix.sh`; the roles below are its
+building blocks.
 
-## Why this is not the suite in `../`
+## Suites
 
-`../bench_test.go` and `../throughput_test.go` run the client and the server
-in the **same process**. `../README.md` says so itself, and notes that the
-arrangement favours shared memory. The gRFC makes a claim about interprocess
-cost, and a claim about interprocess cost requires independent client and
-server processes — otherwise the "transport" is a copy between two goroutines
-that already share an address space, which is not a configuration any
-deployment can reproduce.
+| Suite | What | Processes |
+|---|---|---|
+| `grfcbench` | this program | client and server in **separate** processes; every repetition is a fresh client process and a fresh server process |
+| `official` | the stock gRPC-Go harness `benchmark/benchmain`, built as `benchmark/benchmain/shmsc` so it can run the plugin | one fresh benchmain process per repetition; benchmain runs client and server **in that one process** (that is how the stock harness works) |
 
-Every measurement this command takes puts the client and the server in
-separate OS processes.
+## Matrix
+
+- Transports: `shm` - the `plugin/shmsc` plugin (headline); `-impl=mono`
+  measures the in-tree implementation (`internal/transport` via
+  `experimental/shm`) as a reference for the cost of the plugin boundary -
+  and `uds`.
+- Workloads: unary, ping-pong streaming. Payloads 1 B, 1 KiB, 16 KiB, 64 KiB,
+  256 KiB, 1 MiB, 4 MiB; at 100 and 1000 only up to 64 KiB.
+- Concurrency 1, 10, 100, 1000 in two models:
+  - **multiplexed**: one ClientConn, one connection, N concurrent calls; SHM
+    single-stream mode off. The SHM client opens at most 100 streams per
+    connection; further calls queue for a slot. Multiplexed streaming at 1000
+    does not exist (a streaming call holds its stream for the whole run) and is
+    recorded in `skipped` as by design.
+  - **clients**: N ClientConns in one client process, each with its own
+    connection and one call in flight; SHM single-stream mode on
+    (`shmsc.WithSingleStream`, CONNECT bit 0 = MaxStreams 1), its valid use. UDS
+    also uses one connection per ClientConn. At 100 and 1000 the SHM ring is
+    1 MiB per direction (`shmsc.ListenWithOptions`); the 64 MiB default would
+    need 128 GiB at 1000.
+  - Single-stream mode with more than one call on a connection is refused.
+- 5 s warm-up, 30 s measured, 3 repetitions, median.
+
+## Arms
+
+| | SHM | UDS |
+|---|---|---|
+| `default` | library defaults | grpc-go defaults: 64 KiB windows with the BDP dynamic window, no server stream limit |
+| `equal` (headline) | the same: SHM has one configuration, the SHM/H2-1 profile | grpc-go options set to the profile values where grpc-go can express them |
+
+What the equal arm aligns, verified on the wire (see `http2` below):
+
+| Parameter | SHM/H2-1 | UDS, equal arm | Aligned |
+|---|---|---|---|
+| Stream window | 32 MiB | 32 MiB (`InitialWindowSize`, both sides) | yes |
+| Connection window | 2^31-1 | 2^31-1 (`InitialConnWindowSize`, both sides) | yes |
+| Dynamic window (BDP) | none | off (setting a window disables it) | yes |
+| Max DATA frame | 2^24-1 | **16384**: grpc-go's server advertises SETTINGS_MAX_FRAME_SIZE=16384 and both sides send 16 KiB frames; not configurable | **no** |
+| HPACK dynamic table | 4096 | 4096 (grpc-go default) | yes |
+| Streams per connection | 100 | 100 (`MaxConcurrentStreams`) | yes |
+
+The equal-arm options are given to UDS only: the SHM transports honour
+grpc's window and stream-limit options and would leave their profile.
+
+## Presets (`shm_profiles.json`, embedded)
+
+| Preset | Environment | Cells | In SHM/H2-1 profile |
+|---|---|---|---|
+| `default` | none | full matrix | yes |
+| `spin` | `SHM_SPIN_ITERS=2000` | c1/c10/c100, 1 B-64 KiB | yes (wire unchanged) |
+| `frame16k` | `SHM_MAX_FRAME_SIZE=16384` | 16 KiB-4 MiB, c1/c10 | **no** - a what-if for the frame size, not a deployable configuration |
+
+The variables are read by the plugin itself at start-up
+(`plugin/shmsc/internal/engine/env_config.go`). Every process (driver, client,
+server) refuses any `SHM_*` variable not in its preset or with another value,
+and checks through `shmsc.CurrentSettings()` that the transport applied the
+preset. Each results file records `shm_profile {name, env, in_shm_h2_profile,
+description}`; `-role=check` refuses to compare files of different presets.
+
+## Measurement rules
+
+- Arms alternate in blocks of one (model, workload, payload) group, every
+  concurrency level and both transports (~15 minutes), flipping which arm goes
+  first; within a cell SHM and UDS repetitions run back to back, alternating
+  which goes first. (Arms measured hours apart drift 20-50% on a development
+  machine.)
+- `-role=check` (port of .NET's `check_consistency.py`): SHM must agree across
+  the arms; UDS 1 B/1 KiB at c1 must agree across the arms; UDS c1 multiplexed
+  and clients must agree within each arm. Tolerance 20%. Flagged stretches are
+  re-measured with `run_g3_matrix.sh --remeasure CELLS --reason TEXT`, which
+  records the reason in `remeasured` and supersedes the earlier repetitions.
+- A block refuses a log written by another toolchain (stops with exit 4),
+  commit, arm, preset or implementation, and refuses a dirty tree.
+- After every block the temp directory is checked for leftover segment files;
+  any found are listed in `leftover_segments` and removed.
+
+## Results file
+
+`out/g3/<os>/[profile-<name>/][impl-mono/]<suite>/<arm>/results.json`, rebuilt
+from `results.jsonl` after every block. Top level and per-run fields follow
+the .NET file (`schema grfc-g3-bench-v1`): `workload, transport,
+payload_bytes, concurrency, arm, concurrency_model, connections,
+shm_single_stream, warmup_s, duration_s, repetitions, latency_us{p50,p90,p99,
+mean}, throughput_mb_per_s (one direction, 10^6 B), rps, cpu_us_per_op,
+rss_peak_mb, system_cpu_percent, system_cpu_busy_cores, ring_bytes,
+stream_window_bytes, max_frame_bytes, http2, connect`; top level `skipped,
+remeasured, blocks_started_utc, complete, shm_profile, spin,
+system_cpu_method, concurrency_models, ...`.
+
+- `http2`, per direction (`client_to_server`, `server_to_client`). UDS: read
+  back from the wire by a passive HTTP/2 frame parser on a probe connection
+  dialled with the cell's exact options - the SETTINGS each side advertised,
+  the initial connection grant, BDP pings and window resizes, and the largest
+  DATA frame actually sent. SHM: each process's own report
+  (`shmsc.CurrentSettings`); there is no SETTINGS exchange.
+- `max_frame_bytes` is the wire DATA frame limit (2^24-1 for SHM), never an
+  internal chunking budget.
+- `connect {mode, connections, total_ms, p50_ms, p99_ms, max_ms}`: all of a
+  cell's ClientConns connect at once (after a probe connection warms the
+  server); not part of `latency_us`.
+- `cpu_us_per_op`: client plus server process CPU per call (grfcbench); the
+  one process's CPU (official). `system_cpu_percent`: busy percent of all
+  logical CPUs over the measured window (GetSystemTimes / /proc/stat).
+
+Go additions (do not change the meaning of any shared field): `shm_impl`,
+`impl_dirty` (anything outside `benchmark/` modified), `host_kind`,
+`host_note`, `clock_resolution_ns`, `leftover_segments`, per run `ops`,
+`wake` (configured wake mechanism, spin bound, eventfd wake/wait syscalls on
+both sides during the window; on Linux `observed` says whether eventfd or the
+futex fallback carried the wakes), `repetitions_detail`.
+
+## Windows clock
+
+Go's `time.Now()` on Windows is quantised to the timer tick; per-call samples
+collapse to 0 or a whole tick. grfcbench times calls with
+QueryPerformanceCounter (`clock_windows.go`, 100 ns). The stock harness uses
+`time.Now()`, so its Windows percentiles are not usable (its mean and call
+counts are). Linux is unaffected.
 
 ## Roles
 
-One binary, three roles:
-
-| Role     | What it does                                                            |
-| -------- | ----------------------------------------------------------------------- |
-| `matrix` | Drives the contract matrix; spawns one `cell` per repetition. Default.   |
-| `cell`   | Measures one repetition of one cell; spawns its own `server`. Prints JSON. |
-| `server` | Serves RPCs. Speaks a line protocol with its parent.                    |
-
-The nesting (`matrix` → `cell` → `server`) means every repetition gets a fresh
-client heap, a fresh server process and a fresh segment, so repetition
-variance includes setup variance instead of hiding it.
-
-The `cell` ↔ `server` line protocol:
-
-```
-server -> parent : READY <addr>
-parent -> server : STAT
-server -> parent : STAT <userSec> <sysSec> <peakRSSBytes>
-parent -> server : QUIT
-```
-
-`STAT` is taken immediately before and after the measured window, which is
-what lets server-side CPU be attributed to the measurement rather than to the
-process lifetime. Reported `cpu_us_per_op` is the sum of both processes.
-
-## Usage
-
-```sh
-go build -o grfcbench ./grfcbench
-
-# Full contract matrix, one config arm:
-./grfcbench -role=matrix -arm=fair -impl=mono \
-    -warmup=5 -duration=30 -reps=3 -only=shm,uds \
-    -out=results/results_linux_fair.json \
-    -raw=results/raw_linux_fair.jsonl
-
-# A single cell, for debugging:
-./grfcbench -role=cell -transport=shm -impl=mono -arm=tuned \
-    -workload=streaming -payload=65536 -concurrency=8 \
-    -warmup=1 -duration=3 -name=dbg
-```
-
-`run_windows.sh` (in the parent directory) runs both arms back to back; it is
-platform-neutral despite the name and works for the Linux run too.
-
-### Resume
-
-Every completed repetition is appended to the `-raw` JSONL file immediately
-and fsynced. Re-running with the same `-raw` path skips repetitions that
-already succeeded and retries ones that failed. A full sweep takes hours, so
-an interrupted run must not mean starting over.
-
-`results.json` is always derived from the JSONL log, so it can be regenerated
-without re-measuring.
-
-### Subsetting
-
-`-payloads`, `-concurrency-list` and `-workloads` override the contract sweep.
-They exist for smoke tests and for re-running a subset after a failure. A
-contract-compliant run leaves them unset.
-
-## Official harness (benchmark/benchmain)
-
-`../run_benchmain.sh` runs the stock gRPC benchmark harness over the same
-matrix (via its `-transport` flag) and converts the output with
-`grfcbench -role=import-benchmain` into the same results.json shape, tagged
-`"harness": "benchmark/benchmain"`. benchmain's methodology is left as
-shipped; where it differs from the contract the converted file says so in
-`measurement_notes` instead of the difference being patched away:
-
-- client and server share one process (`process_model: "in_process"`);
-- warm-up is 10 calls per connection, not a timed window;
-- no CPU/RSS measurement (`null`);
-- `tuned` arm only — benchmain has no hook for the SHM flow-control
-  overrides `fair` needs;
-- no 4 MiB cells — payload plus protobuf framing (4194319 B) exceeds
-  gRPC's default 4 MiB receive limit, which benchmain cannot raise;
-- on Windows, p50/p90/p99 are `null`: benchmain times RPCs with
-  `time.Now()`, which is tick-quantised there (see below). Mean and
-  throughput are kept.
-
-## Config arms
-
-Both arms are reported, per the shared contract. They mirror the semantics
-already established by `benchmark/shmemtcp`'s `BENCH_PROFILE`:
-
-- **fair** — every transport pinned to HTTP/2's spec-default 65535-byte
-  initial window and a 16384-byte max DATA frame. SHM is held to the same
-  flow-control cadence as UDS, so the comparison isolates transport mechanics
-  rather than flow-control headroom.
-- **tuned** — every transport keeps its own defaults: SHM its production
-  32 MiB window and RFC-max frame, UDS gRPC's BDP-estimated windows. This is
-  the "as shipped" comparison.
-
-The SHM flow-control knobs are process-global and are read when a transport is
-constructed, so both the client and the server process apply the arm during
-startup, before any connection exists.
-
-## Which SHM implementation
-
-`-impl=mono` (default) measures the in-tree transport via `experimental/shm`.
-`-impl=plugin` measures `plugin/shmsc`. Per `../README.md`, these are two
-implementations of one transport and a gap between them is a bug rather than a
-result, so headline numbers use `mono` and `plugin` serves as a regression
-check.
-
-`plugin` cannot be placed in the `fair` arm: its flow-control knobs live in
-`plugin/shmsc/internal/engine`, which this module cannot import. Run the
-plugin arm in `tuned` only.
-
-## Measurement notes
-
-These are the things that would otherwise be invisible in the numbers.
-
-### Windows clock resolution
-
-Go's `time.Now()` on Windows reads the interrupt-time counter, whose
-granularity is the system timer tick — 15.6 ms by default. That is six orders
-of magnitude coarser than a shared-memory RPC. Measured on the Windows host
-used for this suite, **200,000 consecutive `time.Now()` calls produced no
-non-zero delta at all**, and `time.Since` returned exactly zero for 99,999 of
-100,000 samples.
-
-A mean over a large batch survives this (the error averages out, which is why
-`go test -bench` ns/op figures remain meaningful), but percentiles do not:
-p50 and p90 come out as exactly `0`. The measurement path therefore uses
-`QueryPerformanceCounter`, which is backed by the invariant TSC and has
-sub-microsecond resolution. The resolution actually used is recorded in
-`clock_resolution_ns` in the output.
-
-On Linux no such workaround is needed; `CLOCK_MONOTONIC` is nanosecond
-resolution via the vDSO.
-
-### Latency sampling
-
-Percentiles are computed from exact sorted samples, the same way
-`benchmark/stats` computes its own, not from bucketed histograms.
-
-A worker's sample buffer is capped. SHM at a 1-byte payload retires tens of
-millions of operations in a 30-second window, so an unbounded slice is not an
-option. When the buffer fills it is decimated in place — every second sample
-kept, sampling stride doubled — which keeps the retained set evenly spread
-over the whole window at every point in time. The alternative ("stop recording
-when full") would bias the distribution toward the start of the run.
-
-The consequence: percentiles are drawn from a uniform subsample. This is
-accurate for p50/p90/p99 and will understate a rare extreme outlier. The
-reported `mean` is computed from the exact total over all operations, so it is
-unaffected by decimation.
-
-### Throughput
-
-`throughput_counts_both_directions` is always `false`. These workloads are
-symmetric — an N-byte request draws an N-byte response — and only one
-direction is counted, which is the conservative figure. A number that counted
-both directions would be twice as large for the same work.
-
-### Closed loop
-
-Each worker issues its next operation only after the previous one completes.
-The contract's concurrency levels describe how many operations are
-outstanding, and a closed loop makes the latency samples directly
-interpretable as service time at that concurrency, without a separate
-arrival-rate variable.
-
-### Provenance
-
-`commit` pins the measured snapshot. `dirty` is the plain git status, which is
-true during development because the harness itself is new code.
-
-`impl_dirty` is the field that matters for review: it is false when nothing
-outside `benchmark/` differs from the cited commit — that is, when the
-transports under measurement are exactly the named snapshot. A bare `dirty`
-flag is true for any run of new benchmark code and tells a reviewer nothing.
-
-`host_kind` records bare metal vs cloud VM vs WSL2. Local-transport latency is
-dominated by scheduler wake-up cost, which virtualisation changes materially,
-so a WSL2 number must not be quoted as a bare-metal one.
+`block`, `cell`, `server`, `check`, `remeasure`, `settings` (print the SHM
+transport's settings), `preset` (print a preset field, for the driver). See
+`main.go`.
