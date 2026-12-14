@@ -59,6 +59,7 @@ const (
 	SleepBetweenRPCs
 	RecvBufferPool
 	SharedWriteBuffer
+	TransportIndex
 
 	// MaxFeatureIndex is a place holder to indicate the total number of feature
 	// indices we have. Any new feature indices should be added above this.
@@ -132,6 +133,10 @@ type Features struct {
 	RecvBufferPool string
 	// SharedWriteBuffer configures whether both client and server share per-connection write buffer
 	SharedWriteBuffer bool
+	// Transport is the transport carrying the RPCs for this benchmark run:
+	// one of "tcp", "uds", "shm" or "bufconn". It is a sweepable dimension
+	// so a single invocation can compare transports directly.
+	Transport string
 }
 
 // String returns all the feature values as a string.
@@ -151,13 +156,14 @@ func (f Features) String() string {
 		"trace_%v-latency_%v-kbps_%v-MTU_%v-maxConcurrentCalls_%v-%s-%s-"+
 		"compressor_%v-channelz_%v-preloader_%v-clientReadBufferSize_%v-"+
 		"clientWriteBufferSize_%v-serverReadBufferSize_%v-serverWriteBufferSize_%v-"+
-		"sleepBetweenRPCs_%v-connections_%v-recvBufferPool_%v-sharedWriteBuffer_%v",
+		"sleepBetweenRPCs_%v-connections_%v-recvBufferPool_%v-sharedWriteBuffer_%v-"+
+		"transport_%v",
 		f.NetworkMode, f.UseBufConn, f.EnableKeepalive, f.BenchTime, f.EnableTrace,
 		f.Latency, f.Kbps, f.MTU, f.MaxConcurrentCalls, reqPayloadString,
 		respPayloadString, f.ModeCompressor, f.EnableChannelz, f.EnablePreloader,
 		f.ClientReadBufferSize, f.ClientWriteBufferSize, f.ServerReadBufferSize,
 		f.ServerWriteBufferSize, f.SleepBetweenRPCs, f.Connections,
-		f.RecvBufferPool, f.SharedWriteBuffer)
+		f.RecvBufferPool, f.SharedWriteBuffer, f.Transport)
 }
 
 // SharedFeatures returns the shared features as a pretty printable string.
@@ -235,6 +241,8 @@ func (f Features) partialString(b *bytes.Buffer, wantFeatures []bool, sep, delim
 				b.WriteString(fmt.Sprintf("RecvBufferPool%v%v%v", sep, f.RecvBufferPool, delim))
 			case SharedWriteBuffer:
 				b.WriteString(fmt.Sprintf("SharedWriteBuffer%v%v%v", sep, f.SharedWriteBuffer, delim))
+			case TransportIndex:
+				b.WriteString(fmt.Sprintf("Transport%v%v%v", sep, f.Transport, delim))
 			default:
 				log.Fatalf("Unknown feature index %v. maxFeatureIndex is %v", i, MaxFeatureIndex)
 			}

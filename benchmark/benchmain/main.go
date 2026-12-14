@@ -50,9 +50,11 @@ import (
 	rand "math/rand/v2"
 	"net"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,6 +68,7 @@ import (
 	"google.golang.org/grpc/benchmark/stats"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding/gzip"
+	"google.golang.org/grpc/experimental/shm"
 	"google.golang.org/grpc/grpclog"
 	"google.golang.org/grpc/internal"
 	"google.golang.org/grpc/internal/channelz"
@@ -107,7 +110,8 @@ var (
 		"set MemProfileRate to 1. To turn off profiling entirely, set MemProfileRate to 0. 512 * 1024 by default.")
 	cpuProfile          = flag.String("cpuProfile", "", "Enables CPU profiling output to the filename provided")
 	benchmarkResultFile = flag.String("resultFile", "", "Save the benchmark result into a binary file")
-	useBufconn          = flag.Bool("bufconn", false, "Use in-memory connection instead of system network I/O")
+	useBufconn          = flag.Bool("bufconn", false, "Use in-memory connection instead of system network I/O. Deprecated: use -transport=bufconn")
+	transportMode       = flags.StringSlice("transport", nil, fmt.Sprintf("Transport carrying the RPCs - may be a comma-separated list to sweep. One of: %v", strings.Join(allTransports, ", ")))
 	enableKeepalive     = flag.Bool("enable_keepalive", false, "Enable client keepalive. \n"+
 		"Keepalive.Time is set to 10s, Keepalive.Timeout is set to 1s, Keepalive.PermitWithoutStream is set to true.")
 	clientReadBufferSize  = flags.IntSlice("clientReadBufferSize", []int{-1}, "Configures the client read buffer size in bytes. If negative, use the default - may be a comma-separated list")
@@ -147,11 +151,19 @@ const (
 	recvBufferPoolNil    = "nil"
 	recvBufferPoolSimple = "simple"
 	recvBufferPoolAll    = "all"
+	// Transports.
+	transportTCP     = "tcp"
+	transportUDS     = "uds"
+	transportSHM     = "shm"
+	transportBufconn = "bufconn"
 
 	numStatsBuckets = 10
 	warmupCallCount = 10
 	warmuptime      = time.Second
 )
+
+// allTransports lists the values accepted by -transport.
+var allTransports = []string{transportTCP, transportUDS, transportSHM, transportBufconn}
 
 var useNopBufferPool atomic.Bool
 
@@ -380,8 +392,25 @@ func makeClients(bf stats.Features) ([]testgrpc.BenchmarkServiceClient, func()) 
 	sopts = append(sopts, grpc.MaxConcurrentStreams(uint32(bf.MaxConcurrentCalls+1)))
 	opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 
-	var lis net.Listener
-	if bf.UseBufConn {
+	// Transport selection. Every arm plugs into exactly one slot —
+	// grpc.WithContextDialer — plus a matching net.Listener, which is why a
+	// new transport needs no changes anywhere else in this file.
+	//
+	// The target is "passthrough://" for every arm except shm: the
+	// passthrough resolver hands the dialer whatever endpoint it is given,
+	// and the shm dialer keys off an "shm:" prefix to decide whether to use
+	// shared memory. Passing the dummy target there would make it take its
+	// mixed-transport path and silently dial TCP instead, which would look
+	// like a working benchmark while measuring the wrong transport.
+	var (
+		lis     net.Listener
+		target  = "passthrough://"
+		cleanup = func() {}
+		err     error
+	)
+
+	switch bf.Transport {
+	case transportBufconn:
 		bcLis := bufconn.Listen(256 * 1024)
 		lis = bcLis
 		opts = append(opts, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
@@ -389,8 +418,9 @@ func makeClients(bf stats.Features) ([]testgrpc.BenchmarkServiceClient, func()) 
 				return bcLis.Dial()
 			})(ctx, "", "")
 		}))
-	} else {
-		var err error
+		lis = nw.Listener(lis)
+
+	case transportTCP:
 		lis, err = net.Listen("tcp", "localhost:0")
 		if err != nil {
 			logger.Fatalf("Failed to listen: %v", err)
@@ -398,13 +428,57 @@ func makeClients(bf stats.Features) ([]testgrpc.BenchmarkServiceClient, func()) 
 		opts = append(opts, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return nw.ContextDialer((internal.NetDialerWithTCPKeepalive().DialContext))(ctx, "tcp", lis.Addr().String())
 		}))
+		lis = nw.Listener(lis)
+
+	case transportUDS:
+		sockPath := filepath.Join(os.TempDir(), fmt.Sprintf("benchmain_%d.sock", time.Now().UnixNano()))
+		lis, err = net.Listen("unix", sockPath)
+		if err != nil {
+			logger.Fatalf("Failed to listen on unix socket %q: %v", sockPath, err)
+		}
+		cleanup = func() { os.Remove(sockPath) }
+		opts = append(opts, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return nw.ContextDialer(func(ctx context.Context, _, addr string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", addr)
+			})(ctx, "unix", sockPath)
+		}))
+		lis = nw.Listener(lis)
+
+	case transportSHM:
+		// The latency.Network instrumentation is deliberately NOT applied
+		// here. It works by wrapping a net.Conn to simulate bandwidth,
+		// MTU and delay; the shared-memory transport does not move its
+		// payload through the net.Conn byte stream, so wrapping it would
+		// at best measure the instrumentation and at worst break the
+		// connection. A simulated network and a shared-memory transport
+		// are mutually exclusive by construction.
+		if bf.Latency != 0 || bf.Kbps != 0 || bf.MTU != 0 {
+			logger.Fatalf("-transport=shm cannot be combined with simulated network settings "+
+				"(latency=%v, kbps=%v, MTU=%v): the shared-memory transport does not carry its "+
+				"payload over the net.Conn that latency.Network instruments", bf.Latency, bf.Kbps, bf.MTU)
+		}
+		name := fmt.Sprintf("benchmain_%d", time.Now().UnixNano())
+		lis, err = shm.NewListener(name, nil)
+		if err != nil {
+			logger.Fatalf("Failed to create shm listener: %v", err)
+		}
+		cleanup = func() { removeShmSegment(name) }
+		target = "shm://" + name
+		// shm.WithTransport() IS a grpc.WithContextDialer. It occupies the
+		// same single dial slot as the arms above rather than being added
+		// alongside one; appending both would leave whichever came last to
+		// silently win.
+		opts = append(opts, shm.WithTransport())
+
+	default:
+		logger.Fatalf("Unknown transport: %q, want one of %v", bf.Transport, allTransports)
 	}
-	lis = nw.Listener(lis)
+
 	stopper := benchmark.StartServer(benchmark.ServerInfo{Type: "protobuf", Listener: lis}, sopts...)
 	conns := make([]*grpc.ClientConn, bf.Connections)
 	clients := make([]testgrpc.BenchmarkServiceClient, bf.Connections)
 	for cn := 0; cn < bf.Connections; cn++ {
-		conns[cn] = benchmark.NewClientConn("passthrough://" /* target not used */, opts...)
+		conns[cn] = benchmark.NewClientConn(target, opts...)
 		clients[cn] = testgrpc.NewBenchmarkServiceClient(conns[cn])
 	}
 
@@ -413,6 +487,28 @@ func makeClients(bf stats.Features) ([]testgrpc.BenchmarkServiceClient, func()) 
 			conn.Close()
 		}
 		stopper()
+		cleanup()
+	}
+}
+
+// removeShmSegment best-effort unlinks a shared-memory listener's backing
+// files: the named segment plus the control segment and the per-connection
+// data segments the listener derives from it. Linux prefers /dev/shm and
+// falls back to the temp dir; Windows always uses the temp dir.
+//
+// The glob is safe because the name carries a nanosecond timestamp and so
+// cannot collide with another run.
+func removeShmSegment(name string) {
+	for _, dir := range []string{"/dev/shm", os.TempDir()} {
+		base := filepath.Join(dir, "grpc_shm_"+name)
+		os.Remove(base)
+		matches, err := filepath.Glob(base + "*")
+		if err != nil {
+			continue
+		}
+		for _, m := range matches {
+			os.Remove(m)
+		}
 	}
 }
 
@@ -633,6 +729,7 @@ type featureOpts struct {
 	sleepBetweenRPCs      []time.Duration
 	recvBufferPools       []string
 	sharedWriteBuffer     []bool
+	transports            []string
 }
 
 // makeFeaturesNum returns a slice of ints of size 'maxFeatureIndex' where each
@@ -683,6 +780,8 @@ func makeFeaturesNum(b *benchOpts) []int {
 			featuresNum[i] = len(b.features.recvBufferPools)
 		case stats.SharedWriteBuffer:
 			featuresNum[i] = len(b.features.sharedWriteBuffer)
+		case stats.TransportIndex:
+			featuresNum[i] = len(b.features.transports)
 		default:
 			log.Fatalf("Unknown feature index %v in generateFeatures. maxFeatureIndex is %v", i, stats.MaxFeatureIndex)
 		}
@@ -753,7 +852,12 @@ func (b *benchOpts) generateFeatures(featuresNum []int) []stats.Features {
 			SleepBetweenRPCs:      b.features.sleepBetweenRPCs[curPos[stats.SleepBetweenRPCs]],
 			RecvBufferPool:        b.features.recvBufferPools[curPos[stats.RecvBufferPool]],
 			SharedWriteBuffer:     b.features.sharedWriteBuffer[curPos[stats.SharedWriteBuffer]],
+			Transport:             b.features.transports[curPos[stats.TransportIndex]],
 		}
+		// UseBufConn is retained so existing result files and printed
+		// headers keep their meaning; it is now derived from the
+		// transport rather than set independently.
+		f.UseBufConn = f.Transport == transportBufconn
 		if len(b.features.reqPayloadCurves) == 0 {
 			f.ReqSizeBytes = b.features.reqSizeBytes[curPos[stats.ReqSizeBytesIndex]]
 		} else {
@@ -827,6 +931,7 @@ func processFlags() *benchOpts {
 			sleepBetweenRPCs:      append([]time.Duration(nil), *sleepBetweenRPCs...),
 			recvBufferPools:       setRecvBufferPool(*recvBufferPool),
 			sharedWriteBuffer:     setToggleMode(*sharedWriteBuffer),
+			transports:            setTransports(*transportMode, *useBufconn),
 		},
 	}
 
@@ -908,6 +1013,39 @@ func setCompressorMode(val string) []string {
 	}
 }
 
+// setTransports resolves the -transport flag into the list of transports to
+// sweep, honouring the older boolean -bufconn flag when -transport is absent.
+//
+// Unlike the other flags here, -transport is validated explicitly rather than
+// via flags.StringWithAllowedValues, because it accepts a comma-separated
+// list and each element has to be checked.
+func setTransports(vals []string, useBufconn bool) []string {
+	if len(vals) == 0 {
+		// Preserve the historical behaviour of the deprecated flag.
+		if useBufconn {
+			return []string{transportBufconn}
+		}
+		return []string{transportTCP}
+	}
+	if useBufconn {
+		log.Fatalf("you may not specify both -bufconn and -transport; -bufconn is equivalent to -transport=%v", transportBufconn)
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if !slices.Contains(allTransports, v) {
+			log.Fatalf("unknown -transport value %q, want one of %v", v, allTransports)
+		}
+		if seen[v] {
+			log.Fatalf("duplicate -transport value %q", v)
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
 func setRecvBufferPool(val string) []string {
 	switch val {
 	case recvBufferPoolNil, recvBufferPoolSimple:
@@ -936,6 +1074,19 @@ func main() {
 	)
 
 	for _, bf := range opts.generateFeatures(featuresNum) {
+		// The network-simulation dimensions sweep non-zero values by
+		// default, and they cannot be expressed on a shared-memory
+		// transport (see the shm arm in makeClients). Skip just those
+		// cells rather than aborting the sweep or pinning the dimension
+		// globally: a combined -transport=shm,tcp run must still exercise
+		// the full network sweep on its tcp arm.
+		// Printed to stderr rather than through grpclog: the component
+		// logger suppresses Info by default, and a silently skipped cell
+		// looks indistinguishable from one that was never requested.
+		if skip, why := incompatibleFeature(bf); skip {
+			fmt.Fprintf(os.Stderr, "Skipping %s:\n  %s\n", bf.String(), why)
+			continue
+		}
 		grpc.EnableTracing = bf.EnableTrace
 		if bf.EnableChannelz {
 			channelz.TurnOn()
@@ -951,6 +1102,17 @@ func main() {
 		}
 	}
 	after(opts, s.GetResults())
+}
+
+// incompatibleFeature reports feature combinations that cannot be measured,
+// along with the reason, so the run loop can skip them.
+func incompatibleFeature(bf stats.Features) (bool, string) {
+	if bf.Transport == transportSHM && (bf.Latency != 0 || bf.Kbps != 0 || bf.MTU != 0) {
+		return true, fmt.Sprintf("transport %q cannot carry simulated network settings "+
+			"(latency=%v, kbps=%v, MTU=%v); its payload does not travel over the net.Conn "+
+			"that latency.Network instruments", bf.Transport, bf.Latency, bf.Kbps, bf.MTU)
+	}
+	return false, ""
 }
 
 func before(opts *benchOpts) {
