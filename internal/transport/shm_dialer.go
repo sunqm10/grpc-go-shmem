@@ -135,8 +135,6 @@ func DialShm(ctx context.Context, addr string, opts *DialOptions) (ClientTranspo
 		return nil, NewShmErrorWithCause(ShmErrConnectionRefused, "wait for control server", err)
 	}
 
-	ctlTx := NewShmRingFromSegment(ctlSeg.A, ctlSeg.Mem)
-	ctlRx := NewShmRingFromSegment(ctlSeg.B, ctlSeg.Mem)
 	// Defensive: finalizeDataSegWaker is a no-op for control segments
 	// (their suffix excludes them from the eventfd waker in
 	// setupDataSegWakeFor{Creator,Opener}). The call is kept here so
@@ -144,8 +142,6 @@ func DialShm(ctx context.Context, addr string, opts *DialOptions) (ClientTranspo
 	// would still observe a stable OpenerWakeReady flag before the
 	// rings start carrying control frames.
 	ctlSeg.finalizeDataSegWaker()
-	ctlSeg.RegisterRing(ctlTx)
-	ctlSeg.RegisterRing(ctlRx)
 
 	// Create events for control rings (Windows). On Linux, these are no-ops.
 	ctlTxEvents, _ := OpenRingEvents(ctlName, "A")
@@ -158,10 +154,6 @@ func DialShm(ctx context.Context, addr string, opts *DialOptions) (ClientTranspo
 			ctlRxEvents.Close()
 		}
 	}()
-
-	// Attach events to control rings
-	ctlTx.SetEvents(ctlTxEvents)
-	ctlRx.SetEvents(ctlRxEvents)
 
 	// Acquire the cross-process control-segment lock per gRFC: the
 	// control ring is shared among all clients connecting to the same
@@ -191,6 +183,18 @@ func DialShm(ctx context.Context, addr string, opts *DialOptions) (ClientTranspo
 	// panic, the defer guarantees the lock is released and the ring
 	// is drained.
 	sentConnect := false
+	// The ring views are built only now, under the lock. A reader view
+	// snapshots the shared ReadIdx into its local read cursor when it is
+	// built, so a view built before the lock would re-read the responses
+	// the previous lock holders consumed in the meantime (several clients
+	// then take the same ACCEPT and map the same data segment). The gRFC
+	// requires a client acquiring the lock to adopt the current indices.
+	ctlTx := NewShmRingFromSegment(ctlSeg.A, ctlSeg.Mem)
+	ctlRx := NewShmRingFromSegment(ctlSeg.B, ctlSeg.Mem)
+	ctlSeg.RegisterRing(ctlTx)
+	ctlSeg.RegisterRing(ctlRx)
+	ctlTx.SetEvents(ctlTxEvents)
+	ctlRx.SetEvents(ctlRxEvents)
 	defer func() {
 		if releaseCtlLock == nil {
 			return
