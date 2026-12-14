@@ -118,6 +118,10 @@ var (
 	initialWindowSizeFlag     = flag.Int("initialWindowSize", 0, "If > 0, the HTTP/2 initial stream window (client and server); disables grpc-go's BDP dynamic window")
 	initialConnWindowSizeFlag = flag.Int("initialConnWindowSize", 0, "If > 0, the HTTP/2 initial connection window (client and server); disables grpc-go's BDP dynamic window")
 	maxConcurrentStreamsFlag  = flag.Int("maxConcurrentStreams", 0, "If > 0, the server's per-connection stream limit; default is maxConcurrentCalls+1")
+	maxMessageSizeFlag        = flag.Int("maxMessageSize", 0, "If > 0, the max send/receive message size on both sides (the gRPC default, 4 MiB, cannot carry a 4 MiB payload plus framing)")
+	warmupTimeFlag            = flag.Duration("warmupTime", 0, "If > 0, run the full load unmeasured for this long before each measurement (after the 10 warm-up calls)")
+	preconnectFlag            = flag.Bool("preconnect", false, "Connect every ClientConn at once before the run and print G3CONNECT timings")
+	g3ReportFlag              = flag.Bool("g3report", false, "Print a G3WINDOW line per run: calls, machine-wide CPU busy % and process CPU over the measured window")
 	enableKeepalive           = flag.Bool("enable_keepalive", false, "Enable client keepalive. \n"+
 		"Keepalive.Time is set to 10s, Keepalive.Timeout is set to 1s, Keepalive.PermitWithoutStream is set to true.")
 	clientReadBufferSize  = flags.IntSlice("clientReadBufferSize", []int{-1}, "Configures the client read buffer size in bytes. If negative, use the default - may be a comma-separated list")
@@ -415,6 +419,11 @@ func makeClients(bf stats.Features) ([]testgrpc.BenchmarkServiceClient, func()) 
 		opts = append(opts, grpc.WithInitialConnWindowSize(int32(*initialConnWindowSizeFlag)))
 		sopts = append(sopts, grpc.InitialConnWindowSize(int32(*initialConnWindowSizeFlag)))
 	}
+	if *maxMessageSizeFlag > 0 {
+		sopts = append(sopts, grpc.MaxRecvMsgSize(*maxMessageSizeFlag), grpc.MaxSendMsgSize(*maxMessageSizeFlag))
+		opts = append(opts, grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(*maxMessageSizeFlag), grpc.MaxCallSendMsgSize(*maxMessageSizeFlag)))
+	}
 	opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 
 	// Transport selection. Every arm plugs into exactly one slot —
@@ -530,6 +539,9 @@ func makeClients(bf stats.Features) ([]testgrpc.BenchmarkServiceClient, func()) 
 		}
 		conns[cn] = benchmark.NewClientConn(t, o...)
 		clients[cn] = testgrpc.NewBenchmarkServiceClient(conns[cn])
+	}
+	if *preconnectFlag {
+		preconnect(conns)
 	}
 
 	return clients, func() {
@@ -704,6 +716,24 @@ func runBenchmark(caller rpcCallFunc, start startFunc, stop stopFunc, bf stats.F
 			for cn := 0; cn < bf.Connections; cn++ {
 				caller(cn, 0)
 			}
+		}
+		// Optional timed warm-up: the full closed-loop load, unmeasured, so
+		// windows, heaps and schedulers reach steady state first.
+		if *warmupTimeFlag > 0 {
+			end := time.Now().Add(*warmupTimeFlag)
+			var wwg sync.WaitGroup
+			for cn := 0; cn < bf.Connections; cn++ {
+				for pos := 0; pos < bf.MaxConcurrentCalls; pos++ {
+					wwg.Add(1)
+					go func(cn, pos int) {
+						defer wwg.Done()
+						for time.Now().Before(end) {
+							caller(cn, pos)
+						}
+					}(cn, pos)
+				}
+			}
+			wwg.Wait()
 		}
 	}
 
@@ -1118,9 +1148,20 @@ func Main() {
 	featuresNum := makeFeaturesNum(opts)
 	sf := sharedFeatures(featuresNum)
 
+	var win windowSample
 	var (
-		start  = func(mode string, bf stats.Features) { s.StartRun(mode, bf, sf) }
-		stop   = func(count uint64) { s.EndRun(count) }
+		start = func(mode string, bf stats.Features) {
+			if *g3ReportFlag {
+				win = startWindow(mode)
+			}
+			s.StartRun(mode, bf, sf)
+		}
+		stop = func(count uint64) {
+			s.EndRun(count)
+			if *g3ReportFlag {
+				win.end(count)
+			}
+		}
 		ucStop = func(req uint64, resp uint64) { s.EndUnconstrainedRun(req, resp) }
 	)
 

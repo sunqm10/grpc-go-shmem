@@ -32,281 +32,244 @@ import (
 	"google.golang.org/grpc/resolver/manual"
 )
 
-// benchMaxMsg is the maximum gRPC message size allowed, sized well above the
-// largest payload in the contract sweep (4 MiB).
-const benchMaxMsg = 64 * 1024 * 1024
-
-// Transport identifiers as they appear in the results.json "transport"
-// field. The two SHM implementations share the "shm" transport value and are
-// distinguished by the separate shm_impl field, because they are two
-// implementations of one transport rather than two transports.
+// Transports, as they appear in the results' "transport" field. The two SHM
+// implementations share "shm" and are told apart by shm_impl.
 const (
 	transportSHM = "shm"
 	transportUDS = "uds"
-	transportTCP = "tcp"
 )
 
-// SHM implementation identifiers ("shm_impl" in the output).
+// SHM implementations.
 const (
-	implMono   = "mono"   // in-tree: internal/transport via experimental/shm
-	implPlugin = "plugin" // self-contained: plugin/shmsc
+	implPlugin = "plugin" // plugin/shmsc: the headline
+	implMono   = "mono"   // in-tree internal/transport via experimental/shm: reference only
 )
 
-// profile captures the "fair" vs "tuned" config arms from the shared
-// benchmark contract.
-//
-// These mirror the semantics already established by
-// benchmark/shmemtcp's BENCH_PROFILE=fair-default / shm-tuned, so numbers
-// produced here are comparable with the existing in-process suite:
-//
-//   - fair:  every transport runs HTTP/2's spec-default 65535-byte initial
-//     window and a 16384-byte max DATA frame. SHM is held to the same
-//     flow-control cadence as TCP/UDS, so the comparison isolates
-//     transport mechanics rather than flow-control headroom.
-//   - tuned: every transport keeps its own defaults. SHM keeps its
-//     production 32 MiB window and RFC-max frame; TCP/UDS keep gRPC's
-//     BDP-estimated windows. This is the "as shipped" comparison.
-type profile struct {
-	name string
+// Concurrency models (gRFC G3 contract).
+const (
+	// modelMultiplexed: one client, one connection, N concurrent calls; SHM
+	// single-stream mode off. Above the per-connection stream limit the
+	// excess calls queue for a stream slot.
+	modelMultiplexed = "multiplexed"
+	// modelClients: N clients in one client process, each with its own
+	// ClientConn and connection and one call in flight; SHM single-stream
+	// mode on (its valid use). UDS also uses one connection per client.
+	modelClients = "clients"
+)
 
-	// initialWindow / initialConnWindow, when > 0, are applied to every
-	// arm (client and server). Zero means "leave each transport at its
-	// own default".
-	initialWindow     int32
-	initialConnWindow int32
+// Arms.
+const (
+	// armDefault: library defaults on both transports.
+	armDefault = "default"
+	// armEqual: SHM at its SHM/H2-1 profile values (it has no other
+	// configuration); UDS's grpc-go options set to the same values where
+	// grpc-go can express them.
+	armEqual = "equal"
+)
 
-	// maxFrame, when > 0, caps the SHM producer's DATA frame body so it
-	// matches the HTTP/2 default that TCP and UDS already use.
-	maxFrame int
+// SHM/H2-1 profile values (gRFC G3, "Connection preface and profile").
+const (
+	profileStreamWindow = 32 << 20
+	profileConnWindow   = 1<<31 - 1
+	profileMaxFrame     = 1<<24 - 1
+	profileHPACKTable   = 4096
+	profileStreamsPerConn = 100
+)
+
+// maxMessageBytes is the gRPC message size limit on both sides, both
+// transports (the same value the .NET harness uses).
+const maxMessageBytes = 512 << 20
+
+// clientsRingHighConcurrency is the SHM ring per direction for the clients
+// model at 100 and 1000 clients (the default 64 MiB x 2 per connection would
+// need 128 GiB at 1000).
+const clientsRingHighConcurrency = 1 << 20
+
+// connections returns how many ClientConns a cell uses.
+func connections(model string, concurrency int) int {
+	if model == modelClients {
+		return concurrency
+	}
+	return 1
 }
 
-func profileByName(name string) (profile, error) {
-	switch name {
-	case "fair":
-		return profile{
-			name:              "fair",
-			initialWindow:     65535,
-			initialConnWindow: 65535,
-			maxFrame:          16384,
-		}, nil
-	case "tuned":
-		return profile{name: "tuned"}, nil
+// singleStream reports whether SHM connections of this cell are opened in
+// single-stream mode.
+func singleStream(transportName, model string) bool {
+	return transportName == transportSHM && model == modelClients
+}
+
+// ringBytes is the SHM ring size per direction for a cell; 0 means the
+// implementation default (64 MiB).
+func ringBytes(transportName, model string, concurrency int) uint64 {
+	if transportName == transportSHM && model == modelClients && concurrency >= 100 {
+		return clientsRingHighConcurrency
+	}
+	return 0
+}
+
+// effectiveRingBytes is ringBytes with the default filled in, for the record.
+func effectiveRingBytes(transportName, model string, concurrency int) uint64 {
+	if transportName != transportSHM {
+		return 0
+	}
+	if r := ringBytes(transportName, model, concurrency); r != 0 {
+		return r
+	}
+	return 64 << 20
+}
+
+// validateCell refuses configurations the contract forbids. Single-stream
+// mode on one connection with more than one call in flight is not a valid
+// use of the mode; it would produce numbers that cannot be cited.
+func validateCell(c cellConfig) error {
+	switch c.Model {
+	case modelMultiplexed, modelClients:
 	default:
-		return profile{}, fmt.Errorf("unknown arm %q (want fair|tuned)", name)
+		return fmt.Errorf("unknown concurrency model %q", c.Model)
 	}
+	switch c.Arm {
+	case armDefault, armEqual:
+	default:
+		return fmt.Errorf("unknown arm %q", c.Arm)
+	}
+	if c.Transport == transportSHM && c.Impl != implPlugin && c.Impl != implMono {
+		return fmt.Errorf("unknown SHM implementation %q", c.Impl)
+	}
+	conns := connections(c.Model, c.Concurrency)
+	perConn := c.Concurrency / conns
+	if singleStream(c.Transport, c.Model) && perConn > 1 {
+		return fmt.Errorf("refusing single-stream SHM with %d calls on one connection", perConn)
+	}
+	if c.Model == modelMultiplexed && c.Workload == "streaming" && c.Concurrency > profileStreamsPerConn {
+		return fmt.Errorf("multiplexed streaming at concurrency %d does not exist: one connection carries at most %d streams", c.Concurrency, profileStreamsPerConn)
+	}
+	return nil
 }
 
-// applyProcessGlobals installs the profile's SHM flow-control overrides.
-//
-// The SHM knobs are process-global and are captured when a transport is
-// constructed, so this MUST run in both the client and the server process
-// before any connection is made. Each process therefore parses the arm from
-// its own flags and calls this during startup.
-func (p profile) applyProcessGlobals() {
-	if p.initialWindow > 0 {
-		transport.ConfigureShmFlowControlForBench(int(p.initialWindow))
+// serverOptions returns the grpc server options for a transport and arm.
+// Equal-arm alignment applies to UDS only: SHM has no per-connection
+// configuration under the profile, and the SHM transports would adopt these
+// options (they honour InitialWindowSize/InitialConnWindowSize and
+// MaxConcurrentStreams), moving SHM off its profile.
+func serverOptions(transportName, arm string) []grpc.ServerOption {
+	opts := []grpc.ServerOption{
+		grpc.MaxRecvMsgSize(maxMessageBytes),
+		grpc.MaxSendMsgSize(maxMessageBytes),
 	}
-	if p.maxFrame > 0 {
-		transport.ConfigureShmMaxFrameSizeForBench(p.maxFrame)
+	if transportName == transportUDS && arm == armEqual {
+		opts = append(opts,
+			grpc.InitialWindowSize(profileStreamWindow),
+			grpc.InitialConnWindowSize(profileConnWindow),
+			grpc.MaxConcurrentStreams(profileStreamsPerConn),
+		)
 	}
+	return opts
 }
 
-// dialOpts returns the dial options for the given transport under this
-// profile. The window overrides are applied symmetrically to every arm so
-// neither side gets tuning the other cannot express.
-func (p profile) dialOpts() []grpc.DialOption {
+// commonDialOptions are the per-arm client options shared by every
+// connection of a cell (transport selection is added per connection).
+func commonDialOptions(transportName, arm string) []grpc.DialOption {
 	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(
-			grpc.MaxCallRecvMsgSize(benchMaxMsg),
-			grpc.MaxCallSendMsgSize(benchMaxMsg),
+			grpc.MaxCallRecvMsgSize(maxMessageBytes),
+			grpc.MaxCallSendMsgSize(maxMessageBytes),
 		),
 	}
-	if p.initialWindow > 0 {
+	if transportName == transportUDS && arm == armEqual {
 		opts = append(opts,
-			grpc.WithInitialWindowSize(p.initialWindow),
-			grpc.WithInitialConnWindowSize(p.initialConnWindow),
+			grpc.WithInitialWindowSize(profileStreamWindow),
+			grpc.WithInitialConnWindowSize(profileConnWindow),
 		)
 	}
 	return opts
 }
 
-func (p profile) serverOpts() []grpc.ServerOption {
-	opts := []grpc.ServerOption{
-		grpc.MaxRecvMsgSize(benchMaxMsg),
-		grpc.MaxSendMsgSize(benchMaxMsg),
-	}
-	if p.initialWindow > 0 {
-		opts = append(opts,
-			grpc.InitialWindowSize(p.initialWindow),
-			grpc.InitialConnWindowSize(p.initialConnWindow),
-		)
-	}
-	return opts
-}
-
-// geometry describes the flow-control and segment geometry actually in
-// effect, for the ring_bytes / stream_window_bytes / max_frame_bytes fields
-// of the result record.
-type geometry struct {
-	ringBytes         uint64
-	streamWindowBytes int64
-	maxFrameBytes     int
-}
-
-// effectiveGeometry reports the geometry in force for a transport under a
-// profile. The SHM defaults are read from the transport package so this does
-// not drift if the production defaults change.
-func effectiveGeometry(tr string, p profile) geometry {
-	g := geometry{}
-	if tr == transportSHM {
-		g.ringBytes = transport.DefaultRingASize
-	}
-	switch {
-	case p.initialWindow > 0:
-		// fair: every transport pinned to the same window / frame size.
-		g.streamWindowBytes = int64(p.initialWindow)
-		g.maxFrameBytes = p.maxFrame
-	case tr == transportSHM:
-		// tuned SHM: production 32 MiB window, RFC-max DATA frame.
-		g.streamWindowBytes = shmDefaultWindowBytes
-		g.maxFrameBytes = shmDefaultMaxFrameBytes
-	default:
-		// tuned TCP/UDS: gRPC's HTTP/2 default initial window, which the
-		// BDP estimator then grows at runtime. Report the starting value.
-		g.streamWindowBytes = 65535
-		g.maxFrameBytes = 16384
-	}
-	return g
-}
-
-// These mirror the production SHM defaults restored by
-// transport.ResetShmFlowControlForBench (32 MiB window, RFC-max frame).
-// They are duplicated as constants because the transport package does not
-// export the variables themselves.
-const (
-	shmDefaultWindowBytes   = 32 * 1024 * 1024
-	shmDefaultMaxFrameBytes = 1<<24 - 1
-)
-
-// endpoint is a rendezvous address produced by the server process and handed
-// to the client process over the control channel.
-type endpoint struct {
-	// addr is the segment name for SHM, the socket path for UDS, or the
-	// host:port for TCP.
-	addr string
-}
-
-// listen creates the server-side listener for the given transport.
-//
-// For SHM and UDS the caller supplies the rendezvous name so the parent can
-// choose it up front; for TCP the kernel assigns a port and the resulting
-// address is returned in the endpoint.
-func listen(tr, impl, name string) (net.Listener, endpoint, func(), error) {
-	switch tr {
+// listen creates the server listener for a cell.
+func listen(c cellConfig) (net.Listener, string, func(), error) {
+	switch c.Transport {
 	case transportSHM:
-		switch impl {
-		case implMono:
-			lis, err := shm.NewListener(name, nil)
-			if err != nil {
-				return nil, endpoint{}, nil, fmt.Errorf("shm.NewListener: %w", err)
-			}
-			return lis, endpoint{addr: name}, func() { removeSegment(name) }, nil
+		ring := ringBytes(c.Transport, c.Model, c.Concurrency)
+		cleanup := func() { removeSegment(c.Name) }
+		switch c.Impl {
 		case implPlugin:
-			lis, err := pluginListen(name)
-			if err != nil {
-				return nil, endpoint{}, nil, fmt.Errorf("shmsc.Listen: %w", err)
+			lis, err := pluginListen(c.Name, ring)
+			return lis, c.Name, cleanup, err
+		case implMono:
+			cfg := shm.DefaultListenerConfig()
+			if ring != 0 {
+				cfg.RingSize = ring
+				cfg.SegmentSize = 2 * ring
 			}
-			return lis, endpoint{addr: name}, func() { removeSegment(name) }, nil
-		default:
-			return nil, endpoint{}, nil, fmt.Errorf("unknown shm impl %q", impl)
+			lis, err := shm.NewListener(c.Name, cfg)
+			return lis, c.Name, cleanup, err
 		}
-
+		return nil, "", nil, fmt.Errorf("unknown SHM implementation %q", c.Impl)
 	case transportUDS:
-		path := udsPath(name)
+		path := udsPath(c.Name)
+		os.Remove(path)
 		lis, err := net.Listen("unix", path)
-		if err != nil {
-			return nil, endpoint{}, nil, fmt.Errorf("net.Listen(unix): %w", err)
-		}
-		return lis, endpoint{addr: path}, func() { os.Remove(path) }, nil
-
-	case transportTCP:
-		lis, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			return nil, endpoint{}, nil, fmt.Errorf("net.Listen(tcp): %w", err)
-		}
-		return lis, endpoint{addr: lis.Addr().String()}, func() {}, nil
-
-	default:
-		return nil, endpoint{}, nil, fmt.Errorf("unknown transport %q", tr)
+		return lis, path, func() { os.Remove(path) }, err
 	}
+	return nil, "", nil, fmt.Errorf("unknown transport %q", c.Transport)
 }
 
-// dial builds the client connection for the given transport and endpoint.
-func dial(tr, impl string, ep endpoint, p profile) (*grpc.ClientConn, error) {
-	opts := p.dialOpts()
-	switch tr {
+// dial opens one ClientConn of a cell to addr (segment name or socket path).
+// Each call builds its own resolver, so ClientConns never share one.
+func dial(c cellConfig, addr string, extra ...grpc.DialOption) (*grpc.ClientConn, error) {
+	opts := append(commonDialOptions(c.Transport, c.Arm), extra...)
+	single := singleStream(c.Transport, c.Model)
+	switch c.Transport {
 	case transportSHM:
-		switch impl {
-		case implMono:
-			return grpc.NewClient("shm://"+ep.addr, append(opts, shm.WithTransport())...)
+		switch c.Impl {
 		case implPlugin:
-			r := manual.NewBuilderWithScheme("grfcbench")
-			r.InitialState(resolver.State{
-				Addresses: []resolver.Address{{Addr: ep.addr, TransportType: pluginName()}},
-			})
-			return grpc.NewClient("grfcbench:///"+ep.addr, append(opts, grpc.WithResolvers(r))...)
-		default:
-			return nil, fmt.Errorf("unknown shm impl %q", impl)
+			a := resolver.Address{Addr: addr, TransportType: pluginName()}
+			if single {
+				a = pluginSingleStream(a)
+			}
+			r := manual.NewBuilderWithScheme("grfc")
+			r.InitialState(resolver.State{Addresses: []resolver.Address{a}})
+			return grpc.NewClient("grfc:///"+addr, append(opts, grpc.WithResolvers(r))...)
+		case implMono:
+			cfg := shm.DefaultConfig()
+			cfg.DialOptions = transport.DefaultDialOptions()
+			cfg.SingleStreamMode = single
+			// No silent TCP fallback: a cell must measure SHM or fail.
+			cfg.FallbackEnabled = false
+			cfg.AllowMixedTransport = false
+			return grpc.NewClient("shm://"+addr, append(opts, shm.WithTransportConfig(cfg))...)
 		}
-
+		return nil, fmt.Errorf("unknown SHM implementation %q", c.Impl)
 	case transportUDS:
-		// Single-colon "unix:" form: on Windows the absolute path carries
-		// a drive letter, and the "unix://" authority form would parse the
-		// text after the drive colon as a port.
-		return grpc.NewClient("unix:"+ep.addr, opts...)
-
-	case transportTCP:
-		return grpc.NewClient(ep.addr, opts...)
-
-	default:
-		return nil, fmt.Errorf("unknown transport %q", tr)
+		// Single-colon form: an absolute Windows path has a drive letter
+		// that the "unix://" authority form would parse as a port.
+		return grpc.NewClient("unix:"+addr, opts...)
 	}
+	return nil, fmt.Errorf("unknown transport %q", c.Transport)
 }
 
-// udsPath returns a filesystem path for a unix socket rendezvous.
-//
-// The socket deliberately lives in the OS temp dir rather than /dev/shm so
-// that nothing about the UDS baseline is shared-memory backed.
-func udsPath(name string) string {
-	return filepath.Join(os.TempDir(), name+".sock")
-}
+func udsPath(name string) string { return filepath.Join(os.TempDir(), name+".sock") }
 
-// removeSegment best-effort unlinks a rendezvous name's backing files.
-//
-// A listener does not own just one segment. It also creates a control
-// segment ("<name>_ctl") and one full-size data segment per accepted
-// connection ("<name>_conn_<N>"), plus lock and fd-passing sidecars. On a
-// clean shutdown the transport unlinks all of them, but the matrix driver
-// kills cells that exceed their time budget, and a killed cell would
-// otherwise strand a 134 MiB file per connection. Globbing the prefix
-// catches every sibling.
-//
-// Both candidate directories are tried: Linux prefers /dev/shm and falls
-// back to TempDir, Windows always uses TempDir.
-//
-// This is safe only because rendezvous names are unique per cell (they carry
-// a nanosecond timestamp), so the glob cannot match another run's segments.
+// removeSegment unlinks every file of an SHM listener: control segment, its
+// lock, and one data segment per accepted connection. The transports remove
+// them on a clean shutdown; this is for interrupted runs.
 func removeSegment(name string) {
 	for _, dir := range []string{"/dev/shm", os.TempDir()} {
-		base := filepath.Join(dir, "grpc_shm_"+name)
-		os.Remove(base)
-		matches, err := filepath.Glob(base + "*")
-		if err != nil {
-			continue
-		}
+		matches, _ := filepath.Glob(filepath.Join(dir, "grpc_shm_"+name+"*"))
 		for _, m := range matches {
 			os.Remove(m)
 		}
 	}
+}
+
+// leftoverSegments lists SHM files left by this harness (names carry the
+// "grfc_" prefix).
+func leftoverSegments() []string {
+	var out []string
+	for _, dir := range []string{"/dev/shm", os.TempDir()} {
+		m, _ := filepath.Glob(filepath.Join(dir, "grpc_shm_grfc_*"))
+		out = append(out, m...)
+	}
+	return out
 }

@@ -22,13 +22,22 @@ import (
 	"net"
 
 	shmsc "google.golang.org/grpc/plugin/shmsc"
+	"google.golang.org/grpc/resolver"
 )
 
-// The plugin arm is isolated in this file so the dependency on
-// plugin/shmsc has exactly one import site. plugin/shmsc lives in its own
-// module and is only reachable from this nested bench module, which is why
-// the plugin arm cannot be carried into benchmark/benchmain.
+// The plugin's only import site. plugin/shmsc has its own module and is
+// reachable from this nested benchmark module, not from the root module.
 
-func pluginListen(name string) (net.Listener, error) { return shmsc.Listen(name) }
+func pluginListen(name string, ring uint64) (net.Listener, error) {
+	return shmsc.ListenWithOptions(name, shmsc.ListenOptions{RingSize: ring})
+}
 
 func pluginName() string { return shmsc.Name }
+
+func pluginSingleStream(a resolver.Address) resolver.Address { return shmsc.WithSingleStream(a) }
+
+// shmSettings is the plugin's view of the parameters in effect in this
+// process, read from the transport's own variables.
+func shmSettings() shmsc.Settings { return shmsc.CurrentSettings() }
+
+func shmWakeSyscalls() (wake, wait uint64) { return shmsc.WakeSyscalls() }

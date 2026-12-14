@@ -20,6 +20,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -27,65 +28,60 @@ import (
 	"google.golang.org/grpc/benchmark"
 )
 
-// runServer is the `-role=server` entry point. It is executed in its own
-// process: this is what makes the measurement a genuine interprocess one.
+// runServer is the `-role=server` entry point, always its own OS process.
 //
-// It speaks a minimal line protocol with its parent over stdin/stdout:
+// Line protocol with the parent (the cell process):
 //
-//	server -> parent : "READY <addr>"        once listening
-//	parent -> server : "STAT"
-//	server -> parent : "STAT <userS> <sysS> <peakRSSBytes>"
-//	parent -> server : "QUIT"
+//	server -> parent : READY <addr> <settings-json>
+//	parent -> server : STAT
+//	server -> parent : STAT <cpu-seconds> <peak-rss-bytes> <eventfd-wakes> <eventfd-waits>
+//	parent -> server : QUIT
 //
-// The STAT exchange is what lets the parent attribute server-side CPU to the
-// measurement window specifically, rather than to the process lifetime.
-func runServer(cfg cellConfig) error {
-	prof, err := profileByName(cfg.Arm)
+// settings-json is the SHM transport's own report of the parameters in
+// effect in this process (empty object for UDS).
+func runServer(c cellConfig) error {
+	p, err := presetByName(c.Preset)
 	if err != nil {
 		return err
 	}
-	// Must happen before the listener (and hence any transport) exists:
-	// the SHM flow-control knobs are read at transport construction.
-	prof.applyProcessGlobals()
+	if err := p.checkEnv(); err != nil {
+		return err
+	}
+	if err := p.checkApplied(); err != nil {
+		return err
+	}
+	if err := validateCell(c); err != nil {
+		return err
+	}
 
-	lis, ep, cleanup, err := listen(cfg.Transport, cfg.Impl, cfg.Name)
+	lis, addr, cleanup, err := listen(c)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-
-	stop := benchmark.StartServer(benchmark.ServerInfo{
-		Type:     "protobuf",
-		Listener: lis,
-	}, prof.serverOpts()...)
+	stop := benchmark.StartServer(benchmark.ServerInfo{Type: "protobuf", Listener: lis}, serverOptions(c.Transport, c.Arm)...)
 	defer stop()
 
+	settings := []byte("{}")
+	if c.Transport == transportSHM {
+		settings, _ = json.Marshal(shmSettings())
+	}
 	out := bufio.NewWriter(os.Stdout)
-	fmt.Fprintf(out, "READY %s\n", ep.addr)
+	fmt.Fprintf(out, "READY %s %s\n", addr, settings)
 	out.Flush()
 
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		switch strings.TrimSpace(in.Text()) {
 		case "STAT":
-			user, sys, err := selfCPU()
-			if err != nil {
-				fmt.Fprintf(out, "STAT 0 0 0\n")
-				out.Flush()
-				continue
-			}
-			rss, err := selfPeakRSS()
-			if err != nil {
-				rss = 0
-			}
-			fmt.Fprintf(out, "STAT %f %f %d\n",
-				user.Seconds(), sys.Seconds(), rss)
+			u, s, _ := selfCPU()
+			rss, _ := selfPeakRSS()
+			wake, wait := shmWakeSyscalls()
+			fmt.Fprintf(out, "STAT %f %d %d %d\n", (u + s).Seconds(), rss, wake, wait)
 			out.Flush()
 		case "QUIT":
 			return nil
 		}
 	}
-	// Parent closed stdin or died; shut down rather than linger holding a
-	// shared-memory segment.
 	return nil
 }

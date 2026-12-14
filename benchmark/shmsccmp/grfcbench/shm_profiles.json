@@ -1,0 +1,22 @@
+{
+  "_comment": "SHM transport presets for run_g3_matrix.sh --shm-profile (Go). A preset is the exact set of SHM_* variables a run may have (any other SHM_* variable, or a different value, is refused) plus the cells it measures. The variables are read by the shmsc plugin at start-up (plugin/shmsc/internal/engine/env_config.go). Every results file records the preset as shm_profile. Names match the .NET presets where the meaning matches.",
+  "default": {
+    "env": {},
+    "in_shm_h2_profile": true,
+    "description": "Library defaults: no spin, the SHM/H2-1 profile (32 MiB stream window, 2^31-1 connection window, 2^24-1 max frame). The full matrix."
+  },
+  "spin": {
+    "env": { "SHM_SPIN_ITERS": "2000" },
+    "in_shm_h2_profile": true,
+    "description": "For comparison only: the ring's adaptive pre-wait spin, bounded at 2000 iterations (the upper end of the 'light spin' setting documented in shm_spin_config.go). The default is no spin. Wire parameters are unchanged.",
+    "concurrency": [1, 10, 100],
+    "payloads": [1, 1024, 16384, 65536]
+  },
+  "frame16k": {
+    "env": { "SHM_MAX_FRAME_SIZE": "16384" },
+    "in_shm_h2_profile": false,
+    "description": "SHM DATA frames capped at 16 KiB, the HTTP/2 default SETTINGS_MAX_FRAME_SIZE and the only frame size grpc-go uses over UDS. OUTSIDE the SHM/H2-1 profile, which fixes the maximum frame payload at 2^24-1: a what-if answering whether SHM's larger frames explain the difference, not a deployable configuration.",
+    "concurrency": [1, 10],
+    "payloads": [16384, 65536, 262144, 1048576, 4194304]
+  }
+}

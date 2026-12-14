@@ -26,364 +26,495 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
+	"sort"
 	"strings"
 	"time"
 )
 
-// The contract matrix. Payloads, concurrency levels and workloads are fixed
-// by the cross-language benchmark agreement; changing them here desynchronises
-// the Go results from the .NET ones.
+// The full contract matrix. Presets narrow it (shm_profiles.json).
 var (
-	contractPayloads    = []int{1, 1024, 16 << 10, 64 << 10, 256 << 10, 1 << 20, 4 << 20}
-	contractConcurrency = []int{1, 8, 64}
+	contractPayloads    = []int{1, 1024, 16384, 65536, 262144, 1048576, 4194304}
+	contractConcurrency = []int{1, 10, 100, 1000}
 	contractWorkloads   = []string{"unary", "streaming"}
-	contractTransports  = []string{transportSHM, transportUDS}
+	contractModels      = []string{modelMultiplexed, modelClients}
 )
 
-type matrixOpts struct {
-	Arm       string
-	Impl      string
-	WarmupS   float64
-	DurationS float64
-	Reps      int
-	Out       string
-	Raw       string
-	Only      string
-	CPU       string
-	HostNote  string
+// highConcurrencyMaxPayload: at 100 and 1000 only payloads up to 64 KiB run.
+const highConcurrencyMaxPayload = 65536
 
-	// Payloads and Concurrency override the contract sweep. They exist for
-	// smoke-testing and for re-running a subset after a failure; a
-	// contract-compliant run leaves them empty.
-	Payloads    []int
+// blockOpts is one block: one arm, model, workload and payload, every
+// concurrency level, both transports.
+type blockOpts struct {
+	Suite       string // "grfcbench" | "official"
+	Arm         string
+	Model       string
+	Workload    string
+	Payload     int
 	Concurrency []int
-	Workloads   []string
-
-	StartedAt   time.Time
-	GoVersion   string
-	GOOS        string
-	GOARCH      string
-	NumCPUValue int
+	Reps        int
+	WarmupS     float64
+	DurationS   float64
+	Preset      string
+	Impl        string
+	Out         string // results.json path; the log is Out + "l" (results.jsonl)
+	HostNote    string
+	Official    string // benchmain binary (official suite)
 }
 
-// rawRecord is one line of the JSONL log: a single repetition of a single
-// cell, successful or not. The log is the resume substrate and the audit
-// trail; results.json is derived from it.
-type rawRecord struct {
-	Key        string     `json:"key"`
-	Transport  string     `json:"transport"`
+// logLine is one line of the JSONL log. Kind "rep" is a measured
+// repetition; "block" marks a block start; "skip" a cell skipped by design;
+// "remeasure" supersedes earlier repetitions of the listed cells; "leak" a
+// segment file found after a block.
+type logLine struct {
+	Kind       string     `json:"kind"`
+	At         string     `json:"utc"`
+	Key        string     `json:"key,omitempty"`
+	Transport  string     `json:"transport,omitempty"`
 	Impl       string     `json:"shm_impl,omitempty"`
-	Workload   string     `json:"workload"`
-	Payload    int        `json:"payload_bytes"`
-	Concurrent int        `json:"concurrency"`
-	Rep        int        `json:"rep"`
-	Arm        string     `json:"arm"`
-	Result     cellResult `json:"result"`
-	At         time.Time  `json:"at"`
+	Arm        string     `json:"arm,omitempty"`
+	Model      string     `json:"concurrency_model,omitempty"`
+	Workload   string     `json:"workload,omitempty"`
+	Payload    int        `json:"payload_bytes,omitempty"`
+	Conc       int        `json:"concurrency,omitempty"`
+	Rep        int        `json:"rep,omitempty"`
+	Gen        int        `json:"gen,omitempty"`
+	Block      int        `json:"block,omitempty"`
+	WarmupS    float64    `json:"warmup_s,omitempty"`
+	DurationS  float64    `json:"duration_s,omitempty"`
+	Result     *cellResult `json:"result,omitempty"`
+	Text       string     `json:"text,omitempty"`
+	Cells      []string   `json:"cells,omitempty"`
+	Toolchain  string     `json:"toolchain,omitempty"`
+	Commit     string     `json:"commit,omitempty"`
+	Preset     string     `json:"shm_profile,omitempty"`
 }
 
-func cellKey(tr, impl, workload string, payload, conc, rep int) string {
-	return fmt.Sprintf("%s/%s/%s/%d/%d/#%d", tr, impl, workload, payload, conc, rep)
+// cellKey names a cell like the .NET files: transport/workload/sizeB/cN/model.
+func cellKey(tr, workload string, payload, conc int, model string) string {
+	return fmt.Sprintf("%s/%s/%dB/c%d/%s", tr, workload, payload, conc, model)
 }
 
-// runMatrix drives the whole contract matrix.
-//
-// Every repetition is a separate process, and every completed repetition is
-// appended to the JSONL log immediately. A matrix run that is interrupted
-// can therefore be restarted with the same -raw path and will skip whatever
-// already succeeded, which matters because a full sweep takes hours.
-func runMatrix(ctx context.Context, o matrixOpts) error {
-	transports := contractTransports
-	if o.Only != "" {
-		transports = strings.Split(o.Only, ",")
+func readLog(path string) ([]logLine, error) {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, nil
 	}
-	payloads := contractPayloads
-	if len(o.Payloads) > 0 {
-		payloads = o.Payloads
-	}
-	concurrency := contractConcurrency
-	if len(o.Concurrency) > 0 {
-		concurrency = o.Concurrency
-	}
-	workloads := contractWorkloads
-	if len(o.Workloads) > 0 {
-		workloads = o.Workloads
-	}
-
-	rawPath := o.Raw
-	if rawPath == "" {
-		rawPath = strings.TrimSuffix(o.Out, ".json") + ".jsonl"
-	}
-
-	done, err := loadCompleted(rawPath)
 	if err != nil {
-		return fmt.Errorf("reading resume log %s: %w", rawPath, err)
+		return nil, err
 	}
-	if len(done) > 0 {
-		fmt.Fprintf(os.Stderr, "resume: %d repetitions already recorded in %s\n", len(done), rawPath)
-	}
-
-	rawFile, err := os.OpenFile(rawPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return err
-	}
-	defer rawFile.Close()
-
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-
-	total := len(transports) * len(workloads) * len(payloads) * len(concurrency) * o.Reps
-	completed := 0
-	started := time.Now()
-
-	for _, tr := range transports {
-		impl := ""
-		if tr == transportSHM {
-			impl = o.Impl
+	defer f.Close()
+	var out []logLine
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 1<<20), 16<<20)
+	for sc.Scan() {
+		var l logLine
+		if json.Unmarshal(sc.Bytes(), &l) == nil {
+			out = append(out, l)
 		}
-		for _, workload := range workloads {
-			for _, payload := range payloads {
-				for _, conc := range concurrency {
-					for rep := 1; rep <= o.Reps; rep++ {
-						if ctx.Err() != nil {
-							return ctx.Err()
-						}
-						key := cellKey(tr, impl, workload, payload, conc, rep)
-						completed++
-						if _, ok := done[key]; ok {
-							continue
-						}
+	}
+	return out, sc.Err()
+}
 
-						elapsed := time.Since(started)
-						var eta time.Duration
-						if completed > 1 {
-							eta = time.Duration(float64(elapsed) / float64(completed) * float64(total-completed))
-						}
-						fmt.Fprintf(os.Stderr, "[%d/%d] %s  (eta %s)\n",
-							completed, total, key, eta.Round(time.Minute))
+func appendLog(path string, l logLine) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, _ := json.Marshal(l)
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		return err
+	}
+	return f.Sync()
+}
 
-						res := runOneRepetition(ctx, exe, o, tr, impl, workload, payload, conc)
-						rec := rawRecord{
-							Key: key, Transport: tr, Impl: impl, Workload: workload,
-							Payload: payload, Concurrent: conc, Rep: rep,
-							Arm: o.Arm, Result: res, At: time.Now(),
-						}
-						line, _ := json.Marshal(rec)
-						rawFile.Write(append(line, '\n'))
-						rawFile.Sync()
+func utcNow() string { return time.Now().UTC().Format(time.RFC3339) }
 
-						if res.Err != "" {
-							fmt.Fprintf(os.Stderr, "    FAILED: %s\n", res.Err)
-						}
-					}
+// generations returns, per cell key (without transport), the current
+// generation: remeasuring a cell starts a new generation and earlier
+// repetitions no longer count.
+func generations(lines []logLine) map[string]int {
+	gen := map[string]int{}
+	for _, l := range lines {
+		if l.Kind == "remeasure" {
+			for _, c := range l.Cells {
+				gen[c]++
+			}
+		}
+	}
+	return gen
+}
+
+// checkLogConsistency refuses to append to a log written by another
+// toolchain, commit, arm, preset or SHM implementation.
+func checkLogConsistency(lines []logLine, o blockOpts) error {
+	for _, l := range lines {
+		if l.Kind != "block" {
+			continue
+		}
+		if l.Toolchain != runtime.Version() {
+			return fmt.Errorf("STOP: %s was measured with %s, this binary is %s; the toolchain changed", o.Out, l.Toolchain, runtime.Version())
+		}
+		if c := gitCommit(); l.Commit != c {
+			return fmt.Errorf("STOP: %s was measured at commit %s, HEAD is %s", o.Out, l.Commit, c)
+		}
+		if l.Arm != o.Arm || l.Preset != o.Preset || l.Impl != o.Impl {
+			return fmt.Errorf("%s belongs to arm %s / profile %s / impl %s, not %s / %s / %s", o.Out, l.Arm, l.Preset, l.Impl, o.Arm, o.Preset, o.Impl)
+		}
+	}
+	return nil
+}
+
+func runBlock(ctx context.Context, o blockOpts) error {
+	p, err := presetByName(o.Preset)
+	if err != nil {
+		return err
+	}
+	if err := p.checkEnv(); err != nil {
+		return err
+	}
+	if gitDirty() {
+		return fmt.Errorf("refusing to measure on a dirty tree")
+	}
+	logPath := o.Out + "l"
+	lines, err := readLog(logPath)
+	if err != nil {
+		return err
+	}
+	if err := checkLogConsistency(lines, o); err != nil {
+		return err
+	}
+	gen := generations(lines)
+	done := map[string]bool{}
+	for _, l := range lines {
+		if l.Kind == "rep" && l.Result != nil && l.Result.Err == "" && l.Gen == gen[strings.TrimPrefix(l.Key, l.Transport+"/")] {
+			done[fmt.Sprintf("%s#%d", l.Key, l.Rep)] = true
+		}
+	}
+	blockNo := 0
+	for _, l := range lines {
+		if l.Kind == "block" {
+			blockNo++
+		}
+	}
+	blockNo++
+	if err := appendLog(logPath, logLine{Kind: "block", At: utcNow(), Block: blockNo, Arm: o.Arm, Model: o.Model,
+		Workload: o.Workload, Payload: o.Payload, Toolchain: runtime.Version(), Commit: gitCommit(), Preset: o.Preset, Impl: o.Impl}); err != nil {
+		return err
+	}
+
+	for _, conc := range o.Concurrency {
+		if conc >= 100 && o.Payload > highConcurrencyMaxPayload {
+			continue // not part of the matrix
+		}
+		cellNoTr := cellKey("", o.Workload, o.Payload, conc, o.Model)[1:]
+		if o.Model == modelMultiplexed && o.Workload == "streaming" && conc > profileStreamsPerConn {
+			appendLog(logPath, logLine{Kind: "skip", At: utcNow(), Key: cellNoTr, Text: fmt.Sprintf(
+				"%s: by design - one connection carries at most %d streams and a streaming call holds its stream for the whole run", cellNoTr, profileStreamsPerConn)})
+			continue
+		}
+		for rep := 1; rep <= o.Reps; rep++ {
+			order := []string{transportSHM, transportUDS}
+			if (rep+blockNo)%2 == 0 {
+				order = []string{transportUDS, transportSHM}
+			}
+			for _, tr := range order {
+				key := cellKey(tr, o.Workload, o.Payload, conc, o.Model)
+				if done[fmt.Sprintf("%s#%d", key, rep)] {
+					continue
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				fmt.Fprintf(os.Stderr, "%s  %s %s rep%d\n", utcNow(), o.Arm, key, rep)
+				c := cellConfig{Transport: tr, Impl: o.Impl, Arm: o.Arm, Model: o.Model, Workload: o.Workload,
+					Payload: o.Payload, Concurrency: conc, WarmupS: o.WarmupS, DurationS: o.DurationS, Preset: o.Preset,
+					Name: fmt.Sprintf("grfc_%d", time.Now().UnixNano())}
+				var res cellResult
+				if o.Suite == "official" {
+					res = runOfficialRep(ctx, o, c)
+				} else {
+					res = runCellProcess(ctx, c)
+				}
+				removeSegment(c.Name)
+				os.Remove(udsPath(c.Name))
+				impl := ""
+				if tr == transportSHM {
+					impl = o.Impl
+				}
+				if err := appendLog(logPath, logLine{Kind: "rep", At: utcNow(), Key: key, Transport: tr, Impl: impl, Arm: o.Arm,
+					Model: o.Model, Workload: o.Workload, Payload: o.Payload, Conc: conc, Rep: rep, Gen: gen[cellNoTr],
+					Block: blockNo, WarmupS: o.WarmupS, DurationS: o.DurationS, Result: &res}); err != nil {
+					return err
+				}
+				if res.Err != "" {
+					fmt.Fprintf(os.Stderr, "    FAILED: %s\n", res.Err)
 				}
 			}
 		}
 	}
-
-	return writeDocument(o, rawPath)
+	for _, f := range leftoverSegments() {
+		appendLog(logPath, logLine{Kind: "leak", At: utcNow(), Text: f})
+		os.Remove(f)
+	}
+	return writeResults(o, p)
 }
 
-// runOneRepetition shells out to a fresh `-role=cell` process.
-func runOneRepetition(ctx context.Context, exe string, o matrixOpts, tr, impl, workload string, payload, conc int) cellResult {
-	name := fmt.Sprintf("grfc_%s_%d", tr, time.Now().UnixNano())
-
-	args := []string{
-		"-role=cell",
-		"-transport=" + tr,
-		"-arm=" + o.Arm,
-		"-workload=" + workload,
-		fmt.Sprintf("-payload=%d", payload),
-		fmt.Sprintf("-concurrency=%d", conc),
-		fmt.Sprintf("-warmup=%g", o.WarmupS),
-		fmt.Sprintf("-duration=%g", o.DurationS),
-		"-name=" + name,
-	}
-	if impl != "" {
-		args = append(args, "-impl="+impl)
-	}
-
-	// Generous ceiling: warmup + duration plus process setup, segment
-	// creation and teardown. A cell that blows through this is hung.
-	budget := time.Duration((o.WarmupS+o.DurationS)*float64(time.Second)) + 3*time.Minute
+// runCellProcess runs one repetition in a fresh client process (which
+// starts its own fresh server process).
+func runCellProcess(ctx context.Context, c cellConfig) cellResult {
+	exe, _ := os.Executable()
+	args := []string{"-role=cell", "-transport=" + c.Transport, "-impl=" + c.Impl, "-arm=" + c.Arm, "-model=" + c.Model,
+		"-workload=" + c.Workload, fmt.Sprintf("-payload=%d", c.Payload), fmt.Sprintf("-concurrency=%d", c.Concurrency),
+		fmt.Sprintf("-warmup=%g", c.WarmupS), fmt.Sprintf("-duration=%g", c.DurationS), "-name=" + c.Name, "-shm-profile=" + c.Preset}
+	budget := time.Duration((c.WarmupS+c.DurationS)*float64(time.Second)) + 10*time.Minute
 	cctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-
 	cmd := exec.CommandContext(cctx, exe, args...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = os.Stderr
 	runErr := cmd.Run()
-
-	// The cell prints its JSON even on failure; prefer that over the
-	// process exit status so the recorded reason is the real one.
 	var res cellResult
-	if dec := json.NewDecoder(bytes.NewReader(stdout.Bytes())); dec.More() {
-		if err := dec.Decode(&res); err == nil {
-			if res.Err == "" && runErr != nil {
-				res.Err = runErr.Error()
-			}
-			// Always clean up: a killed cell leaves its segment behind.
-			removeSegment(name)
-			return res
+	if dec := json.NewDecoder(bytes.NewReader(stdout.Bytes())); dec.More() && dec.Decode(&res) == nil {
+		if res.Err == "" && runErr != nil {
+			res.Err = runErr.Error()
 		}
+		return res
 	}
 	msg := "cell produced no result"
-	if runErr != nil {
-		msg = fmt.Sprintf("cell failed: %v", runErr)
-	}
 	if cctx.Err() == context.DeadlineExceeded {
 		msg = fmt.Sprintf("cell timed out after %s", budget)
+	} else if runErr != nil {
+		msg = "cell failed: " + runErr.Error()
 	}
-	removeSegment(name)
-	os.Remove(udsPath(name))
 	return cellResult{Err: msg}
 }
 
-// loadCompleted reads the JSONL log and returns the keys of repetitions
-// that already succeeded. Failed repetitions are not treated as done, so a
-// rerun retries them.
-func loadCompleted(path string) (map[string]struct{}, error) {
-	done := map[string]struct{}{}
-	f, err := os.Open(path)
+// writeResults regenerates results.json from the log.
+func writeResults(o blockOpts, p preset) error {
+	lines, err := readLog(o.Out + "l")
 	if err != nil {
-		if os.IsNotExist(err) {
-			return done, nil
-		}
-		return nil, err
+		return err
 	}
-	defer f.Close()
-
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 1<<20), 1<<20)
-	for sc.Scan() {
-		var rec rawRecord
-		if err := json.Unmarshal(sc.Bytes(), &rec); err != nil {
-			continue
-		}
-		if rec.Result.Err == "" && rec.Result.Ops > 0 {
-			done[rec.Key] = struct{}{}
+	gen := generations(lines)
+	doc := newDocument(o, p)
+	type agg struct {
+		first *logLine
+		reps  []logLine
+	}
+	cells := map[string]*agg{}
+	var order []string
+	for i := range lines {
+		l := &lines[i]
+		switch l.Kind {
+		case "block":
+			doc.BlocksStartedUTC = append(doc.BlocksStartedUTC, l.At)
+			if doc.StartedUTC == "" {
+				doc.StartedUTC = l.At
+			}
+		case "skip":
+			if !contains(doc.Skipped, l.Text) {
+				doc.Skipped = append(doc.Skipped, l.Text)
+			}
+		case "leak":
+			doc.LeftoverSegments = append(doc.LeftoverSegments, l.Text)
+		case "remeasure":
+			doc.Remeasured = append(doc.Remeasured, remeasureNote{UTC: l.At, Cells: l.Cells, Reason: l.Text})
+		case "rep":
+			cellNoTr := strings.TrimPrefix(l.Key, l.Transport+"/")
+			if l.Gen != gen[cellNoTr] {
+				continue
+			}
+			if l.Result == nil || l.Result.Err != "" {
+				msg := "unknown error"
+				if l.Result != nil {
+					msg = l.Result.Err
+				}
+				doc.Skipped = append(doc.Skipped, fmt.Sprintf("%s rep%d: %s", l.Key, l.Rep, msg))
+				continue
+			}
+			a, ok := cells[l.Key]
+			if !ok {
+				a = &agg{first: l}
+				cells[l.Key] = a
+				order = append(order, l.Key)
+			}
+			a.reps = append(a.reps, *l)
 		}
 	}
-	return done, sc.Err()
+	for _, k := range order {
+		doc.Runs = append(doc.Runs, aggregate(cells[k].reps))
+	}
+	doc.Complete = missingCells(doc, o, p) == 0
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(o.Out, append(b, '\n'), 0o644)
 }
 
-// writeDocument aggregates the JSONL log into the contract's results.json,
-// taking the median across repetitions for every reported figure.
-func writeDocument(o matrixOpts, rawPath string) error {
-	f, err := os.Open(rawPath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	type agg struct {
-		rec                                      rawRecord
-		p50, p90, p99, mean, thr, cpu, rss, nops []float64
-	}
-	order := []string{}
-	byCell := map[string]*agg{}
-
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 1<<20), 1<<20)
-	for sc.Scan() {
-		var rec rawRecord
-		if err := json.Unmarshal(sc.Bytes(), &rec); err != nil {
-			continue
+func contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
 		}
-		if rec.Result.Err != "" || rec.Result.Ops == 0 {
-			continue
-		}
-		// Collapse the repetition suffix to get the cell identity.
-		cell := rec.Key[:strings.LastIndex(rec.Key, "/#")]
-		a, ok := byCell[cell]
-		if !ok {
-			a = &agg{rec: rec}
-			byCell[cell] = a
-			order = append(order, cell)
-		}
-		a.p50 = append(a.p50, rec.Result.Latency.P50)
-		a.p90 = append(a.p90, rec.Result.Latency.P90)
-		a.p99 = append(a.p99, rec.Result.Latency.P99)
-		a.mean = append(a.mean, rec.Result.Latency.Mean)
-		a.thr = append(a.thr, rec.Result.ThroughputMB)
-		a.cpu = append(a.cpu, rec.Result.CPUUsPerOp)
-		a.rss = append(a.rss, rec.Result.RSSPeakMB)
-		a.nops = append(a.nops, float64(rec.Result.Ops))
 	}
-	if err := sc.Err(); err != nil {
-		return err
-	}
+	return false
+}
 
-	prof, err := profileByName(o.Arm)
-	if err != nil {
-		return err
+// aggregate takes the median of every figure across a cell's repetitions.
+func aggregate(reps []logLine) run {
+	l := reps[0]
+	med := func(f func(cellResult) float64) float64 {
+		var xs []float64
+		for _, r := range reps {
+			xs = append(xs, f(*r.Result))
+		}
+		return median(xs)
 	}
+	var ops int64
+	var detail []repSummary
+	for _, r := range reps {
+		ops += r.Result.Ops
+		detail = append(detail, repSummary{P50: r.Result.Latency.P50, P99: r.Result.Latency.P99, RPS: r.Result.RPS, At: r.At, Block: r.Block})
+	}
+	// Configuration read-backs and wake data come from the repetition whose
+	// p50 is the median one.
+	sorted := append([]logLine(nil), reps...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Result.Latency.P50 < sorted[j].Result.Latency.P50 })
+	mid := sorted[len(sorted)/2].Result
+	cpu := med(func(r cellResult) float64 { return r.CPUUsPerOp })
+	rss := med(func(r cellResult) float64 { return r.RSSPeakMB })
+	out := run{
+		Workload: l.Workload, Transport: l.Transport, PayloadBytes: l.Payload, Concurrency: l.Conc, Arm: l.Arm,
+		ConcurrencyModel: l.Model, Connections: connections(l.Model, l.Conc), SHMSingleStream: singleStream(l.Transport, l.Model),
+		WarmupS: l.WarmupS, DurationS: l.DurationS, Repetitions: len(reps),
+		Latency: latencyStats{
+			P50:  med(func(r cellResult) float64 { return r.Latency.P50 }),
+			P90:  med(func(r cellResult) float64 { return r.Latency.P90 }),
+			P99:  med(func(r cellResult) float64 { return r.Latency.P99 }),
+			Mean: med(func(r cellResult) float64 { return r.Latency.Mean }),
+		},
+		ThroughputMBPerS:   med(func(r cellResult) float64 { return r.ThroughputMBPerS }),
+		RPS:                med(func(r cellResult) float64 { return r.RPS }),
+		SystemCPUPercent:   med(func(r cellResult) float64 { return r.SystemCPUPercent }),
+		SystemCPUBusyCores: med(func(r cellResult) float64 { return r.SystemCPUBusyCores }),
+		RingBytes:          effectiveRingBytes(l.Transport, l.Model, l.Conc),
+		StreamWindowBytes:  mid.StreamWindowBytes,
+		MaxFrameBytes:      mid.MaxFrameBytes,
+		HTTP2:              mid.HTTP2,
+		Connect: connectStats{
+			Mode: mid.Connect.Mode, Connections: mid.Connect.Connections,
+			TotalMs: med(func(r cellResult) float64 { return r.Connect.TotalMs }),
+			P50Ms:   med(func(r cellResult) float64 { return r.Connect.P50Ms }),
+			P99Ms:   med(func(r cellResult) float64 { return r.Connect.P99Ms }),
+			MaxMs:   med(func(r cellResult) float64 { return r.Connect.MaxMs }),
+		},
+		SHMImpl:           l.Impl,
+		Ops:               ops,
+		Wake:              mid.Wake,
+		RepetitionsDetail: detail,
+	}
+	if cpu > 0 {
+		out.CPUUsPerOp = &cpu
+	}
+	if rss > 0 {
+		out.RSSPeakMB = &rss
+	}
+	return out
+}
 
-	doc := document{
-		Schema:            schemaVersion,
-		Lang:              "go",
-		Commit:            gitCommit(),
-		Dirty:             gitDirty(),
+// expectedCells lists the cells a preset's matrix contains (both
+// transports), for the completeness check.
+func expectedCells(p preset) []string {
+	payloads, conc := contractPayloads, contractConcurrency
+	if len(p.Payloads) > 0 {
+		payloads = p.Payloads
+	}
+	if len(p.Concurrency) > 0 {
+		conc = p.Concurrency
+	}
+	var out []string
+	for _, m := range contractModels {
+		for _, w := range contractWorkloads {
+			for _, pl := range payloads {
+				for _, c := range conc {
+					if c >= 100 && pl > highConcurrencyMaxPayload {
+						continue
+					}
+					if m == modelMultiplexed && w == "streaming" && c > profileStreamsPerConn {
+						continue
+					}
+					for _, tr := range []string{transportSHM, transportUDS} {
+						out = append(out, cellKey(tr, w, pl, c, m))
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func missingCells(doc document, o blockOpts, p preset) int {
+	have := map[string]bool{}
+	for _, r := range doc.Runs {
+		have[cellKey(r.Transport, r.Workload, r.PayloadBytes, r.Concurrency, r.ConcurrencyModel)] = true
+	}
+	n := 0
+	for _, k := range expectedCells(p) {
+		if !have[k] {
+			n++
+		}
+	}
+	return n
+}
+
+func newDocument(o blockOpts, p preset) document {
+	s := shmSettings()
+	harness := "grfcbench (benchmark/shmsccmp/grfcbench: client and server in separate processes, fresh server process per repetition)"
+	process := "separate"
+	if o.Suite == "official" {
+		harness = "benchmark/benchmain (stock gRPC-Go harness; benchmark/benchmain/shmsc adds the plugin transport)"
+		process = "in_process"
+	}
+	cores := physicalCores(runtime.NumCPU())
+	return document{
+		Schema: schemaVersion, Lang: "go", Harness: harness, Commit: gitCommit(), Dirty: gitDirty(),
+		Toolchain: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, CPU: detectCPU(),
+		Cores: cores, Threads: runtime.NumCPU(), Arm: o.Arm, ProcessModel: process,
+		ConcurrencyModels: map[string]string{
+			modelMultiplexed: "one client, one ClientConn and connection, N concurrent calls; SHM single-stream off; the SHM client opens at most 100 streams per connection, further calls queue for a slot",
+			modelClients:     "N ClientConns in one client process, each with its own connection and one call in flight; SHM single-stream on (shmsc.WithSingleStream); UDS one connection per ClientConn too",
+		},
+		ClientsRingBytesAtHighConcurrency: clientsRingHighConcurrency,
+		HighConcurrencyRule:               "concurrency >= 100 runs payloads up to 65536 B only",
+		MaxMessageBytes:                   maxMessageBytes,
+		Spin: map[string]any{
+			"SHM_SPIN_ITERS":  p.Env["SHM_SPIN_ITERS"],
+			"spin_iterations": s.SpinIterations,
+			"wake_mechanism":  s.WakeMechanism,
+			"note":            "spin_iterations is the transport's own report (shmsc.CurrentSettings); 0 = no spin, the default",
+		},
+		SystemCPUMethod:   systemCPUMethod,
+		SHMProfile:        p.record(),
+		Skipped:           []string{},
+		Remeasured:        []remeasureNote{},
+		LeftoverSegments:  []string{},
+		SHMImpl:           o.Impl,
 		ImplDirty:         implDirty(),
-		Toolchain:         o.GoVersion,
-		OS:                o.GOOS,
-		Arch:              o.GOARCH,
-		CPU:               o.CPU,
-		Cores:             physicalCores(o.NumCPUValue),
-		Threads:           o.NumCPUValue,
-		Arm:               o.Arm,
-		ProcessModel:      "separate",
-		ClockResolutionNs: clockResolutionNs(),
 		HostKind:          detectHostKind(),
 		HostNote:          o.HostNote,
+		ClockResolutionNs: clockResolutionNs(),
 	}
-	if doc.CPU == "" {
-		doc.CPU = detectCPU()
-	}
+}
 
-	for _, cell := range order {
-		a := byCell[cell]
-		g := effectiveGeometry(a.rec.Transport, prof)
-		var totalOps int64
-		for _, n := range a.nops {
-			totalOps += int64(n)
-		}
-		doc.Runs = append(doc.Runs, run{
-			Workload:    a.rec.Workload,
-			Transport:   a.rec.Transport,
-			PayloadByte: a.rec.Payload,
-			Concurrency: a.rec.Concurrent,
-			WarmupS:     o.WarmupS,
-			DurationS:   o.DurationS,
-			Repetitions: len(a.p50),
-			Latency: latencyStats{
-				P50:  median(a.p50),
-				P90:  median(a.p90),
-				P99:  median(a.p99),
-				Mean: median(a.mean),
-			},
-			ThroughputMBPerS:         median(a.thr),
-			ThroughputBothDirections: false,
-			CPUUsPerOp:               median(a.cpu),
-			RSSPeakMB:                median(a.rss),
-			RingBytes:                g.ringBytes,
-			StreamWindowBytes:        g.streamWindowBytes,
-			MaxFrameBytes:            g.maxFrameBytes,
-			ShmImpl:                  a.rec.Impl,
-			Ops:                      totalOps,
-		})
+// remeasure starts a new generation for the given cells (both transports);
+// the caller then re-runs their blocks in both arms.
+func remeasure(out string, cells []string, reason string) error {
+	if reason == "" {
+		return fmt.Errorf("a remeasure needs a reason")
 	}
-
-	buf, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(o.Out, append(buf, '\n'), 0o644); err != nil {
-		return err
-	}
-	fmt.Fprintf(os.Stderr, "wrote %s (%d cells)\n", o.Out, len(doc.Runs))
-	return nil
+	return appendLog(out+"l", logLine{Kind: "remeasure", At: utcNow(), Cells: cells, Text: reason})
 }
