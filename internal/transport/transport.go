@@ -219,6 +219,38 @@ func (b *recvBuffer) load() {
 	b.mu.Unlock()
 }
 
+// copyOutBorrowed replaces every queued message whose bytes satisfy borrowed
+// with an owned copy and frees the original, so that storage the message
+// borrows (a zero-copy view of an SHM receive ring) is released. Messages
+// already handed to the reader are not touched; the order of the queue and
+// the compaction bookkeeping (lengths are unchanged) are kept.
+func (b *recvBuffer) copyOutBorrowed(borrowed func([]byte) bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.backlog {
+		b.backlog[i].buffer = copyOutIfBorrowed(b.backlog[i].buffer, borrowed)
+	}
+	// The head of the queue sits in c. put and load only fill c under mu,
+	// which we hold, so after taking the head out it can be put back without
+	// blocking; a reader racing for it either got it first (and owns it) or
+	// receives the copy.
+	select {
+	case m := <-b.c:
+		m.buffer = copyOutIfBorrowed(m.buffer, borrowed)
+		b.c <- m
+	default:
+	}
+}
+
+func copyOutIfBorrowed(buf mem.Buffer, borrowed func([]byte) bool) mem.Buffer {
+	if buf == nil || !borrowed(buf.ReadOnlyData()) {
+		return buf
+	}
+	owned := mem.Copy(buf.ReadOnlyData(), mem.DefaultBufferPool())
+	buf.Free()
+	return owned
+}
+
 // drainAndFree removes any queued messages and frees their buffers. It does
 // not mutate the buffer error state; callers should invoke this only when the
 // stream is ending and no further reads are expected.

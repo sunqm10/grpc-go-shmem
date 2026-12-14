@@ -404,6 +404,23 @@ func (t *shmClientTransport) sendConnWindowUpdate(delta uint32, force bool) {
 	t.emitWindowUpdateFrame(0, v, nil)
 }
 
+// releaseBorrowedRecv copies every zero-copy response still queued, unread,
+// in a stream's receive buffer out of the server→client ring and releases
+// the ring storage. Called on the reader goroutine by the ring
+// (ShmRing.releaseBorrowed) when such views pin the ring while the server's
+// writer waits for space.
+func (t *shmClientTransport) releaseBorrowedRecv() {
+	t.mu.RLock()
+	streams := make([]*shmClientStream, 0, len(t.streams))
+	for _, s := range t.streams {
+		streams = append(streams, s)
+	}
+	t.mu.RUnlock()
+	for _, s := range streams {
+		s.buf.copyOutBorrowed(t.serverToClient.holds)
+	}
+}
+
 // flushPendingConnWU emits any connection-level credit still batched in
 // pendingConnWU, regardless of the wuThreshold.
 func (t *shmClientTransport) flushPendingConnWU() {
@@ -768,6 +785,10 @@ func newShmClientTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*s
 		streamsQuotaAvailable: make(chan struct{}, 1),
 		keepaliveDone:         make(chan struct{}),
 	}
+	// Copy unread zero-copy responses out of the server→client ring when
+	// they would otherwise keep the server's writer parked (see
+	// ShmRing.releaseBorrowed). Set before the reader goroutine starts.
+	serverToClient.releaseBorrowed = t.releaseBorrowedRecv
 	// Start the dedicated frame writer goroutine for the client→server ring.
 	t.frameWriter = newShmFrameWriter(clientToServer)
 	// Surface async write failures (fire-and-forget control frames

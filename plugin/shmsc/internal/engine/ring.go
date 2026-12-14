@@ -201,6 +201,50 @@ type ShmRing struct {
 	anchorSlots [zcAnchorBudgetCount]anchorSlot
 	anchorHead  atomic.Uint64 // oldest in-flight anchor sequence
 	anchorTail  atomic.Uint64 // next anchor sequence to claim
+
+	// releaseBorrowed, if set, is called by the reader goroutine in
+	// ReadSlices just before it blocks for data, when zero-copy views
+	// still hold this ring's read index back AND the producer is parked
+	// waiting for space. It must copy every view the application has not
+	// yet taken into owned storage and free the view (see
+	// recvBuffer.copyOutBorrowed). Without it, a view queued for a stream
+	// whose application is itself waiting on the peer pins the ring until
+	// the peer's writer, blocked on that ring, can never send what the
+	// application waits for: gRFC G3, "If holding borrowed bytes would
+	// prevent an admitted message from progressing, the receiver copies
+	// the necessary bytes into owned storage and releases ring space."
+	// Set once by the owning transport before its reader starts.
+	releaseBorrowed func()
+}
+
+// holds reports whether b points into this ring's mapped memory, i.e. is
+// a zero-copy view of ring storage.
+func (r *ShmRing) holds(b []byte) bool {
+	if len(b) == 0 || len(r.mem) == 0 {
+		return false
+	}
+	p := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
+	base := uintptr(unsafe.Pointer(unsafe.SliceData(r.mem)))
+	return p >= base && p < base+uintptr(len(r.mem))
+}
+
+// borrowedViewsBlockWriter reports whether zero-copy views hold the read
+// index back while the producer is parked waiting for space.
+func (r *ShmRing) borrowedViewsBlockWriter(hdr *RingHeader) bool {
+	return atomic.LoadUint32(&r.zcActive) != 0 && (hdr.SpaceWaiters() > 0 || hdr.ContigWaiters() > 0)
+}
+
+// wakeParkedReader bumps the data sequence and wakes the consumer if it is
+// parked, without publishing data. A producer calls it just before parking
+// for space so that a consumer which went to sleep first re-runs its
+// pre-wait checks (releaseBorrowed); the consumer treats it as a spurious
+// wake. Paired with the consumer's IncDataWaiters-then-check-waiters order
+// so that one of the two always sees the other.
+func (r *ShmRing) wakeParkedReader(hdr *RingHeader) {
+	if hdr.DataWaiters() > 0 {
+		hdr.IncrementDataSequence()
+		r.signalData(&hdr.dataSeq)
+	}
 }
 
 // ReadCommit holds the state needed to commit a read operation.
@@ -1934,6 +1978,8 @@ func (r *ShmRing) ReserveWrite(ctx context.Context, n int) (WriteReservation, er
 				hdr.DecSpaceWaiters()
 				continue
 			}
+			// Let a parked reader see us waiting (releaseBorrowed).
+			r.wakeParkedReader(hdr)
 			var err error
 			if deadline, has := ctx.Deadline(); has {
 				rem := time.Until(deadline)
@@ -1977,6 +2023,8 @@ func (r *ShmRing) ReserveWrite(ctx context.Context, n int) (WriteReservation, er
 			hdr.DecContigWaiters()
 			continue
 		}
+		// Let a parked reader see us waiting (releaseBorrowed).
+		r.wakeParkedReader(hdr)
 		var err error
 		if deadline, has := ctx.Deadline(); has {
 			rem := time.Until(deadline)
@@ -2210,6 +2258,16 @@ func (r *ShmRing) ReadSlices(ctx context.Context, n int) (first, second []byte, 
 				continue
 			}
 			return nil, nil, nil, io.EOF
+		}
+
+		// About to park with nothing to read. If zero-copy views we handed
+		// out pin the read index while the producer waits for space, copy
+		// the views out so the producer can make progress (see
+		// releaseBorrowed). DataWaiters is already raised, so a producer
+		// that parks after this check wakes us (wakeParkedReader) and we
+		// come back through here.
+		if r.releaseBorrowed != nil && r.borrowedViewsBlockWriter(hdr) {
+			r.releaseBorrowed()
 		}
 
 		if shmDebugEnabled {

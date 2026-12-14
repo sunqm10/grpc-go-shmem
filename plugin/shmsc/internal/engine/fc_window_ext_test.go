@@ -315,6 +315,22 @@ func runFCWorkload(t *testing.T, c testpb.BenchmarkServiceClient, sizes []int, c
 
 var fcSizes = []int{256 << 10, 1 << 20, 4 << 20}
 
+// TestFlowControlSmallWindowBenchProfile shrinks the per-stream window to
+// 64 KiB on both peers through the engine's bench knob while leaving the
+// maximum DATA frame at 2^24-1, then drives messages 4x to 64x larger than
+// the window. Every call must complete, and no DATA frame may exceed the
+// receiver's window (the .NET D2 defect: 65,545-byte frames against a 65,535
+// window hung calls).
+func TestFlowControlSmallWindowBenchProfile(t *testing.T) {
+	engine.ConfigureShmFlowControlForBench(64 << 10)
+	t.Cleanup(engine.ResetShmFlowControlForBench)
+	l := newFCLedger(64<<10, 64<<10)
+	l.install(t)
+	c := fcServer(t, nil, nil)
+	runFCWorkload(t, c, fcSizes, 16)
+	l.check(t)
+}
+
 // TestFlowControlWindowOptions configures 64 KiB stream and connection
 // windows through the public grpc-go options, on the client only, the server
 // only, and both. SHM/H2-1 has no SETTINGS, so no endpoint can tell its peer
