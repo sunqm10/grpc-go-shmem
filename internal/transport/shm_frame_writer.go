@@ -902,15 +902,40 @@ func (w *shmFrameWriter) processTrailerEntry(entry frameEntry) {
 		return
 	}
 	// FIFO with same-stream DATA: if DATA is queued, defer.
-	if _, ok := w.deferred[sid]; ok {
-		w.deferredTrailers[sid] = entry
-		return
-	}
-	if len(w.deferredProto[sid]) > 0 {
+	if w.streamHasPendingData(sid, entry.streamPtr) {
 		w.deferredTrailers[sid] = entry
 		return
 	}
 	w.emitTrailerEntry(entry)
+}
+
+// streamHasPendingData reports whether stream sid still has DATA that has
+// not reached the ring, and which TRAILERS must therefore wait behind.
+//
+// The two deferred maps only describe entries the writer goroutine has
+// already dequeued. An async proto entry that the sender has pushed onto
+// w.ch but which the writer has not pulled off yet appears in NEITHER map,
+// so checking the maps alone leaves a window in which TRAILERS can overtake
+// DATA. protoInFlight closes that window: the sender increments it before
+// enqueueing and it is decremented only once the DATA has actually landed
+// on the ring (or been definitively dropped), so it covers the entry for
+// its whole lifetime, including the in-channel gap.
+//
+// Missing this was a real bug: under concurrent unary load the server would
+// emit TRAILERS while the response DATA was still in the channel; the DATA
+// was then discarded by processProtoEntry's streamDone check (the state
+// having been swapped by emitTrailerEntry), and the client observed
+// TRAILERS with no message — "cardinality violation: received no response
+// message from non-server-streaming RPC".
+func (w *shmFrameWriter) streamHasPendingData(sid uint32, s *Stream) bool {
+	if _, ok := w.deferred[sid]; ok {
+		return true
+	}
+	if len(w.deferredProto[sid]) > 0 {
+		return true
+	}
+	// Enqueued-but-not-yet-dequeued async DATA.
+	return s != nil && s.protoInFlight.Load() > 0
 }
 
 // emitTrailerEntry writes the TRAILERS frame to the ring, transitions
@@ -962,10 +987,13 @@ func (w *shmFrameWriter) flushDeferredTrailer(sid uint32) {
 	if !ok {
 		return
 	}
-	if _, hasWhole := w.deferred[sid]; hasWhole {
-		return
-	}
-	if len(w.deferredProto[sid]) > 0 {
+	// Stay parked while any DATA for this stream is still outstanding,
+	// including an async proto entry still sitting in w.ch. Callers reach
+	// here from a DATA-drain terminal that has already decremented
+	// protoInFlight for the entry it just resolved, so a non-zero count
+	// means a *further* entry is pending; that entry's own terminal will
+	// call this helper again.
+	if w.streamHasPendingData(sid, entry.streamPtr) {
 		return
 	}
 	delete(w.deferredTrailers, sid)
@@ -1072,11 +1100,10 @@ func (w *shmFrameWriter) flushPendingEndStream(sid uint32) {
 		return
 	}
 	// Still ordered behind pending DATA — a later DATA-drain terminal
-	// fires this helper again once both queues are empty.
-	if _, hasWhole := w.deferred[sid]; hasWhole {
-		return
-	}
-	if len(w.deferredProto[sid]) > 0 {
+	// fires this helper again once the stream has no DATA outstanding.
+	// Same in-channel window as the trailer sentinel: an async proto
+	// entry not yet dequeued is in neither deferred map.
+	if w.streamHasPendingData(sid, entry.streamPtr) {
 		return
 	}
 	delete(w.pendingEndStream, sid)
@@ -1239,8 +1266,7 @@ func (w *shmFrameWriter) processWholeMessage(entry frameEntry) {
 			entry.data.Free()
 			return
 		}
-		_, hasWhole := w.deferred[sid]
-		if hasWhole || len(w.deferredProto[sid]) > 0 {
+		if w.streamHasPendingData(sid, entry.streamPtr) {
 			w.pendingEndStream[sid] = entry
 			return
 		}
