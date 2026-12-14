@@ -87,8 +87,13 @@ description}`; `-role=check` refuses to compare files of different presets.
   which goes first. (Arms measured hours apart drift 20-50% on a development
   machine.)
 - `-role=check` (port of .NET's `check_consistency.py`): SHM must agree across
-  the arms; UDS 1 B/1 KiB at c1 must agree across the arms; UDS c1 multiplexed
-  and clients must agree within each arm. Tolerance 20%. Flagged stretches are
+  the arms; UDS c1 multiplexed and clients must agree within each arm.
+  Tolerance 20%. .NET's second rule (UDS 1 B/1 KiB at c1 must agree across
+  the arms) is printed but not counted in Go: setting either window turns off
+  grpc-go's BDP estimator, which by itself made UDS unary 1 B at c1 25-30%
+  slower on Windows (147 vs 194 us, interleaved 10 s rounds; isolated with
+  benchmain: either window option alone, 166 vs 202 us mean). A real effect,
+  not a disturbance; to be confirmed on Linux. Flagged stretches are
   re-measured with `run_g3_matrix.sh --remeasure CELLS --reason TEXT`, which
   records the reason in `remeasured` and supersedes the earlier repetitions.
 - A block refuses a log written by another toolchain (stops with exit 4),

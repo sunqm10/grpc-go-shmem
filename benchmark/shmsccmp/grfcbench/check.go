@@ -32,8 +32,10 @@ import (
 //
 //  1. SHM, every cell present in both arms. The arms configure SHM
 //     identically (only UDS changes), so SHM must agree everywhere.
-//  2. UDS 1 B and 1 KiB at concurrency 1 across the arms: the arms differ
-//     only in HTTP/2 windows, which cannot bind one small message in flight.
+//  2. UDS 1 B and 1 KiB at concurrency 1 across the arms (.NET: the arms
+//     differ only in windows, which cannot bind one small message). In Go
+//     this pair is printed but NOT counted: setting a window turns off
+//     grpc-go's BDP estimator, which changes small-call latency for real.
 //  3. UDS concurrency 1, multiplexed vs clients, within each arm: both are
 //     one connection with one call in flight on an identically configured
 //     UDS.
@@ -128,7 +130,17 @@ func runCheck(defaultPath, equalPath string, tol float64) (int, error) {
 			}
 		}
 	}
-	flagged += compare("default us", d, "equal us", e, udsSmall, tol, "2. UDS 1 B / 1 KiB at concurrency 1, default vs equal")
+	// Rule 2 is informational in Go: its premise (windows cannot bind one
+	// small message) does not hold for grpc-go. Setting either HTTP/2 window
+	// turns off grpc-go's BDP estimator, and that alone made UDS unary 1 B at
+	// c1 about 25-30% slower (147 vs 194 us p50, three interleaved 10 s
+	// rounds; benchmain mean 166 vs 202 us with either window option alone,
+	// Windows). A gating rule would flag that real, reproducible effect as a
+	// disturbance in every run. The ratios are still printed.
+	info := compare("default us", d, "equal us", e, udsSmall, tol, "2. UDS 1 B / 1 KiB at concurrency 1, default vs equal (informational in Go: the equal arm turns off grpc-go's BDP estimator, which measurably changes small-call latency)")
+	if info > 0 {
+		fmt.Printf("  (%d informational, not counted)\n", info)
+	}
 
 	for _, arm := range []struct {
 		name string
