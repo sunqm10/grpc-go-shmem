@@ -123,9 +123,32 @@ check_toolchain() {
   fi
 }
 
+# Another benchmark on the machine corrupts both runs (a concurrent .NET run
+# once took 44 GB and failed a whole stretch of cells). Before every block,
+# wait while the .NET implementation's benchmark processes are running.
+# Matched by process name AND command line, so the query (whose own command
+# line contains the pattern) never counts itself.
+other_benchmarks() {
+  if [ "$OS_LABEL" = windows ]; then
+    powershell -NoProfile -Command "@(Get-CimInstance Win32_Process | Where-Object { \$_.Name -match '^(dotnet|GrpcClient|GrpcAspNetCoreServer|RingBench|python3?|py)\.exe$' -and \$_.CommandLine -match 'GrpcClient|GrpcAspNetCoreServer|RingBench|run_official_harness' }).Count" 2>/dev/null | tr -d '\r'
+  else
+    ps -eo comm=,args= 2>/dev/null | awk '$1 ~ /^(dotnet|GrpcClient|GrpcAspNetCore|RingBench|python3?)$/ && /GrpcClient|GrpcAspNetCoreServer|RingBench|run_official_harness/' | wc -l
+  fi
+}
+wait_for_idle_machine() {
+  local n waited=0
+  while n=$(other_benchmarks); [ "${n:-0}" -gt 0 ]; do
+    [ $waited = 0 ] && echo "$(date -u +%FT%TZ) waiting: $n other benchmark process(es) running"
+    waited=1; sleep 60
+  done
+  [ $waited = 1 ] && echo "$(date -u +%FT%TZ) machine idle again, resuming"
+  return 0
+}
+
 run_block() {  # suite arm model workload payload concurrency-csv
   local suite=$1 arm=$2 model=$3 workload=$4 payload=$5 conc=$6 dir="$OUT/$1/$2"
   mkdir -p "$dir"
+  wait_for_idle_machine
   check_toolchain
   echo "$(date -u +%FT%TZ) $suite $arm $model $workload ${payload}B c=$conc"
   "$GB" -role=block -suite="$suite" -arm="$arm" -model="$model" -workload="$workload" -payload="$payload" \
