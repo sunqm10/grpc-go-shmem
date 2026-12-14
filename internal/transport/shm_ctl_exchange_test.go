@@ -136,3 +136,93 @@ func TestControlExchangeConcurrentDialsSameInstant(t *testing.T) {
 		}
 	}
 }
+
+// TestAcceptedClientThatNeverMapsDoesNotBlockNextDial checks that the
+// listener keeps answering CONNECTs while an accepted client has not mapped
+// its data segment: one slow or dead client must not delay every other
+// client's setup by the client-ready timeout. Mirrors the plugin engine test.
+func TestAcceptedClientThatNeverMapsDoesNotBlockNextDial(t *testing.T) {
+	defer func(old time.Duration) { clientReadyTimeout = old }(clientReadyTimeout)
+	clientReadyTimeout = 3 * time.Second
+	name := testSegName("slowcl")
+	lis, err := NewShmListener(&ShmAddr{Name: name}, 2<<20, 1<<20, 1<<20)
+	if err != nil {
+		t.Fatalf("NewShmListener: %v", err)
+	}
+	accepted := make(chan *shmConn, 4)
+	accDone := make(chan struct{})
+	go func() {
+		defer close(accDone)
+		for {
+			c, err := lis.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c.(*shmConn)
+		}
+	}()
+	defer func() {
+		lis.Close()
+		<-accDone
+		close(accepted)
+		for c := range accepted {
+			c.Close()
+		}
+	}()
+
+	// A client that takes its ACCEPT and never maps the data segment.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ctlName := name + shmControlSuffix
+	ctlSeg, err := OpenSegment(ctlName)
+	if err != nil {
+		t.Fatalf("OpenSegment: %v", err)
+	}
+	defer ctlSeg.Close()
+	txEv, _ := OpenRingEvents(ctlName, "A")
+	rxEv, _ := OpenRingEvents(ctlName, "B")
+	defer func() {
+		if txEv != nil {
+			txEv.Close()
+		}
+		if rxEv != nil {
+			rxEv.Close()
+		}
+	}()
+	release, err := acquireControlLock(ctx, ctlName)
+	if err != nil {
+		t.Fatalf("acquireControlLock: %v", err)
+	}
+	tx := NewShmRingFromSegment(ctlSeg.A, ctlSeg.Mem)
+	rx := NewShmRingFromSegment(ctlSeg.B, ctlSeg.Mem)
+	tx.SetEvents(txEv)
+	rx.SetEvents(rxEv)
+	if err := writeCtlFrame(ctx, tx, FrameHeader{Type: FrameTypeCONNECT}, encodeConnectRequest(connectRequest{})); err != nil {
+		t.Fatalf("write CONNECT: %v", err)
+	}
+	fh, payload, err := readCtlFrame(ctx, rx)
+	release()
+	if err != nil || fh.Type != FrameTypeACCEPT {
+		t.Fatalf("read response: type %v, err %v", fh.Type, err)
+	}
+	resp, err := decodeConnectResponse(payload)
+	if err != nil {
+		t.Fatalf("decode ACCEPT: %v", err)
+	}
+
+	opts := DefaultDialOptions()
+	opts.ConnectTimeout = 2 * time.Second
+	start := time.Now()
+	ct, err := DialShm(context.Background(), name, opts)
+	if err != nil {
+		t.Fatalf("dial behind a client that never mapped its segment: %v (after %v)", err, time.Since(start))
+	}
+	defer ct.Close(errors.New("test done"))
+	deadline := time.Now().Add(clientReadyTimeout + 5*time.Second)
+	for SegmentExists(resp.segmentName) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never-mapped segment %q not released after the client-ready timeout", resp.segmentName)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

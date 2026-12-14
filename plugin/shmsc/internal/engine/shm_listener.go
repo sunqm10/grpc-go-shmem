@@ -70,7 +70,18 @@ type ShmListener struct {
 	closed    atomic.Bool
 	closeOnce sync.Once
 	acceptMu  sync.Mutex     // serializes Accept admission with Close
-	acceptWG  sync.WaitGroup // tracks goroutines in Accept touching ctlRx/ctlTx
+	acceptWG  sync.WaitGroup // tracks the control loop, the only goroutine touching ctlRx/ctlTx
+
+	// Concurrent accept. One control loop, started by the first Accept,
+	// answers CONNECTs; the wait for each accepted client to map its data
+	// segment, and the rest of that connection's setup, run in a goroutine
+	// per connection, so a slow or dead client does not hold up the next
+	// CONNECT. Established connections are handed to Accept on readyConns.
+	ctlLoopOnce sync.Once
+	ctlLoopDone chan struct{}  // closed when the control loop exits
+	ctlLoopErr  error          // the control loop's error; read after ctlLoopDone
+	readyConns  chan *shmConn  // established connections awaiting Accept
+	setupWG     sync.WaitGroup // per-connection setup goroutines
 
 	// Connection handling
 	mu             sync.RWMutex
@@ -133,6 +144,8 @@ func NewShmListener(addr *ShmAddr, segmentSize, ringASize, ringBSize uint64) (*S
 		ctx:            ctx,
 		cancel:         cancel,
 		activeSegments: make(map[string]*shmConn),
+		ctlLoopDone:    make(chan struct{}),
+		readyConns:     make(chan *shmConn),
 		segmentSize:    segmentSize,
 		ringASize:      ringASize,
 		ringBSize:      ringBSize,
@@ -214,16 +227,35 @@ func (l *ShmListener) Accept() (net.Conn, error) {
 	// Serialize with Close() to prevent Add(1) while Wait() is active.
 	// Close() holds acceptMu while setting closed, so after this lock
 	// either: (a) closed is true and we return immediately, or (b) closed
-	// is false and our Add(1) happens-before Close's Wait().
+	// is false and the control loop's Add(1) happens-before Close's Wait().
 	l.acceptMu.Lock()
 	if l.closed.Load() {
 		l.acceptMu.Unlock()
 		return nil, errors.New("listener closed")
 	}
-	l.acceptWG.Add(1)
+	l.ctlLoopOnce.Do(func() {
+		l.acceptWG.Add(1)
+		go func() {
+			defer l.acceptWG.Done()
+			l.ctlLoopErr = l.controlLoop()
+			close(l.ctlLoopDone)
+		}()
+	})
 	l.acceptMu.Unlock()
-	defer l.acceptWG.Done()
 
+	select {
+	case c := <-l.readyConns:
+		return c, nil
+	case <-l.ctlLoopDone:
+		return nil, l.ctlLoopErr
+	}
+}
+
+// controlLoop answers CONNECT requests on the control ring until the
+// listener closes or the ring fails. For each request it creates the data
+// segment and publishes ACCEPT; the rest of the connection setup runs in
+// completeAccept, concurrently with the next request.
+func (l *ShmListener) controlLoop() error {
 	// Read a CONNECT request from the control ring.
 	//
 	// A malformed control frame is non-fatal (see errMalformedCtlFrame
@@ -255,7 +287,7 @@ func (l *ShmListener) Accept() (net.Conn, error) {
 				consecutiveMalformed++
 				logger.Warningf("shm listener %q: discarding malformed control frame (%d consecutive): %v", l.baseName, consecutiveMalformed, err)
 				if consecutiveMalformed >= maxConsecutiveMalformed {
-					return nil, fmt.Errorf("shm listener %q: %d consecutive malformed control frames; giving up", l.baseName, consecutiveMalformed)
+					return fmt.Errorf("shm listener %q: %d consecutive malformed control frames; giving up", l.baseName, consecutiveMalformed)
 				}
 				// A dedicated timer rather than time.After: the latter
 				// cannot be stopped early, so leaving the select via
@@ -264,12 +296,12 @@ func (l *ShmListener) Accept() (net.Conn, error) {
 				select {
 				case <-l.ctx.Done():
 					backoffTimer.Stop()
-					return nil, l.ctx.Err()
+					return l.ctx.Err()
 				case <-backoffTimer.C:
 				}
 				continue
 			}
-			return nil, err
+			return err
 		}
 		consecutiveMalformed = 0
 		if fh.Type != FrameTypeCONNECT {
@@ -326,110 +358,110 @@ func (l *ShmListener) Accept() (net.Conn, error) {
 			CloseHandshakeEvents(segmentName)
 			segment.Close()
 			_ = RemoveSegment(segmentName)
-			return nil, err
+			return err
 		}
 
-		// Wait for client to map the segment. Bound this with a timeout
-		// so a client that disappears between consuming ACCEPT and
-		// signalling ClientReady (process crash, kill -9, network
-		// partition for cross-host setups) cannot wedge the listener's
-		// Accept loop indefinitely. On timeout we clean up this
-		// connection's resources and continue the outer for-loop to
-		// service the next CONNECT.
-		waitCtx, waitCancel := context.WithTimeout(l.ctx, clientReadyTimeout)
-		waitErr := segment.WaitForClient(waitCtx)
-		waitCancel()
-		if waitErr != nil {
-			if readEvents != nil {
-				readEvents.Close()
-			}
-			if writeEvents != nil {
-				writeEvents.Close()
-			}
-			CloseHandshakeEvents(segmentName)
-			segment.Close()
-			_ = RemoveSegment(segmentName)
-			// If the listener itself was cancelled, propagate;
-			// otherwise this was a per-client timeout and we move on
-			// to the next CONNECT instead of failing Accept (which
-			// would shut the entire gRPC server down).
-			if l.ctx.Err() != nil {
-				return nil, waitErr
-			}
-			continue
+		// The client maps the segment and signals ClientReady on its own
+		// schedule; wait for it off this loop so the next CONNECT is
+		// answered meanwhile. Close waits for acceptWG (this loop) before
+		// setupWG, so this Add cannot race with setupWG.Wait.
+		l.setupWG.Add(1)
+		go l.completeAccept(segment, segmentName, readRing, writeRing, readEvents, writeEvents, connReq)
+	}
+}
+
+// completeAccept finishes the setup of one accepted connection: it waits
+// for the client to map the data segment, runs the security handshake if
+// configured, builds the server transport and hands the connection to
+// Accept. A failure releases this connection's resources only; it does not
+// fail Accept (which would shut the entire gRPC server down).
+func (l *ShmListener) completeAccept(segment *Segment, segmentName string, readRing, writeRing *ShmRing, readEvents, writeEvents *RingEvents, connReq connectRequest) {
+	defer l.setupWG.Done()
+	release := func() {
+		if readEvents != nil {
+			readEvents.Close()
 		}
-
-		// Resolve the eventfd-waker peer state now that OpenerWakeReady
-		// is stably published by the client's setupDataSegWakeForOpener.
-		// When the opener obtained a waker (same-process via the in-
-		// memory stash OR cross-process via SCM_RIGHTS) both sides keep
-		// the eventfd fast path; otherwise the creator drops its waker
-		// so both converge on the futex / Windows-events path, avoiding
-		// the asymmetric-wake deadlock. MUST run before any goroutine
-		// starts using the rings for data-plane reads / writes.
-		segment.finalizeDataSegWaker()
-
-		conn := &shmConn{
-			segment:          segment,
-			segmentName:      segmentName,
-			listener:         l,
-			localAddr:        l.addr,
-			remoteAddr:       &ShmAddr{Name: segmentName + "_client"},
-			readRing:         readRing,
-			writeRing:        writeRing,
-			readEvents:       readEvents,
-			writeEvents:      writeEvents,
-			singleStreamMode: connReq.singleStreamMode,
+		if writeEvents != nil {
+			writeEvents.Close()
 		}
+		CloseHandshakeEvents(segmentName)
+		segment.Close()
+		_ = RemoveSegment(segmentName)
+	}
 
-		// Perform security handshake if configured
-		l.mu.RLock()
-		handshaker := l.handshaker
-		l.mu.RUnlock()
-		if handshaker != nil {
-			hsCtx, hsCancel := context.WithTimeout(l.ctx, HandshakeTimeout)
-			authInfo, err := handshaker.ServerHandshake(hsCtx, readRing, writeRing)
-			hsCancel()
-			if err != nil {
-				if readEvents != nil {
-					readEvents.Close()
-				}
-				if writeEvents != nil {
-					writeEvents.Close()
-				}
-				CloseHandshakeEvents(segmentName)
-				segment.Close()
-				_ = RemoveSegment(segmentName)
-				return nil, fmt.Errorf("security handshake failed: %v", err)
-			}
-			conn.authInfo = authInfo
-		}
+	// Wait for client to map the segment. Bound this with a timeout
+	// so a client that disappears between consuming ACCEPT and
+	// signalling ClientReady (process crash, kill -9, network
+	// partition for cross-host setups) cannot hold the segment
+	// indefinitely. On timeout we clean up this connection's resources.
+	waitCtx, waitCancel := context.WithTimeout(l.ctx, clientReadyTimeout)
+	waitErr := segment.WaitForClient(waitCtx)
+	waitCancel()
+	if waitErr != nil {
+		release()
+		return
+	}
 
-		serverTransport, err := newShmServerTransport(segment, l.addr, conn.remoteAddr)
+	// Resolve the eventfd-waker peer state now that OpenerWakeReady
+	// is stably published by the client's setupDataSegWakeForOpener.
+	// When the opener obtained a waker (same-process via the in-
+	// memory stash OR cross-process via SCM_RIGHTS) both sides keep
+	// the eventfd fast path; otherwise the creator drops its waker
+	// so both converge on the futex / Windows-events path, avoiding
+	// the asymmetric-wake deadlock. MUST run before any goroutine
+	// starts using the rings for data-plane reads / writes.
+	segment.finalizeDataSegWaker()
+
+	conn := &shmConn{
+		segment:          segment,
+		segmentName:      segmentName,
+		listener:         l,
+		localAddr:        l.addr,
+		remoteAddr:       &ShmAddr{Name: segmentName + "_client"},
+		readRing:         readRing,
+		writeRing:        writeRing,
+		readEvents:       readEvents,
+		writeEvents:      writeEvents,
+		singleStreamMode: connReq.singleStreamMode,
+	}
+
+	// Perform security handshake if configured
+	l.mu.RLock()
+	handshaker := l.handshaker
+	l.mu.RUnlock()
+	if handshaker != nil {
+		hsCtx, hsCancel := context.WithTimeout(l.ctx, HandshakeTimeout)
+		authInfo, err := handshaker.ServerHandshake(hsCtx, readRing, writeRing)
+		hsCancel()
 		if err != nil {
-			if readEvents != nil {
-				readEvents.Close()
-			}
-			if writeEvents != nil {
-				writeEvents.Close()
-			}
-			CloseHandshakeEvents(segmentName)
-			segment.Close()
-			_ = RemoveSegment(segmentName)
-			return nil, fmt.Errorf("failed to create server transport: %v", err)
+			logger.Warningf("shm listener %q: security handshake failed: %v", l.baseName, err)
+			release()
+			return
 		}
-		// Configure keepalive on the server transport.
-		serverTransport.ConfigureKeepalive(l.kp, l.kep)
-		if conn.authInfo != nil {
-			serverTransport.SetAuthInfo(conn.authInfo)
-		}
-		serverTransport.singleStreamMode = conn.singleStreamMode
-		conn.transport = serverTransport
-		conn.established.Store(true)
-		l.mu.Lock()
-		l.activeSegments[segmentName] = conn
-		l.mu.Unlock()
-		return conn, nil
+		conn.authInfo = authInfo
+	}
+
+	serverTransport, err := newShmServerTransport(segment, l.addr, conn.remoteAddr)
+	if err != nil {
+		logger.Warningf("shm listener %q: failed to create server transport: %v", l.baseName, err)
+		release()
+		return
+	}
+	// Configure keepalive on the server transport.
+	serverTransport.ConfigureKeepalive(l.kp, l.kep)
+	if conn.authInfo != nil {
+		serverTransport.SetAuthInfo(conn.authInfo)
+	}
+	serverTransport.singleStreamMode = conn.singleStreamMode
+	conn.transport = serverTransport
+	conn.established.Store(true)
+	l.mu.Lock()
+	l.activeSegments[segmentName] = conn
+	l.mu.Unlock()
+	select {
+	case l.readyConns <- conn:
+	case <-l.ctx.Done():
+		conn.Close()
 	}
 }
 
@@ -445,8 +477,8 @@ func (l *ShmListener) Close() error {
 		l.cancel()
 
 		if l.ctlSegment != nil {
-			// Close rings first — this bumps sequences and wakes any
-			// goroutine blocked in Accept()'s readFrame/ReadSlices.
+			// Close rings first — this bumps sequences and wakes the
+			// control loop if blocked in readFrame/ReadSlices.
 			// The ring's closed flag causes spin loops to exit immediately
 			// (checked before each memory access) and futex waiters to
 			// wake and see ErrRingClosed.
@@ -457,9 +489,10 @@ func (l *ShmListener) Close() error {
 				_ = l.ctlTx.Close()
 			}
 
-			// Wait for Accept to finish touching control ring memory.
-			// The ring closures above ensure Accept's readCtlFrame returns
-			// promptly with an error, so this won't block indefinitely.
+			// Wait for the control loop to finish touching control ring
+			// memory. The ring closures above ensure its readCtlFrame
+			// returns promptly with an error, so this won't block
+			// indefinitely.
 			l.acceptWG.Wait()
 
 			l.ctlSegment.Close()
@@ -484,6 +517,10 @@ func (l *ShmListener) Close() error {
 				l.ctlTxEvents = nil
 			}
 		}
+
+		// Connections still being set up see l.ctx cancelled and release
+		// themselves (or close an established one nobody accepted).
+		l.setupWG.Wait()
 
 		// Clean up all active connections to ensure rings close before unmapping.
 		l.mu.Lock()

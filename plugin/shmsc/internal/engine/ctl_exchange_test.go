@@ -370,6 +370,97 @@ func TestControlLockReleasedAfterFailedExchange(t *testing.T) {
 	})
 }
 
+// connectWithoutMapping performs a control exchange like a client that
+// receives its ACCEPT and then never maps the data segment (it hangs or
+// crashes), and returns the offered segment name.
+func connectWithoutMapping(t *testing.T, name string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ctlName := name + shmControlSuffix
+	ctlSeg, err := OpenSegment(ctlName)
+	if err != nil {
+		t.Fatalf("OpenSegment: %v", err)
+	}
+	defer ctlSeg.Close()
+	txEv, _ := OpenRingEvents(ctlName, "A")
+	rxEv, _ := OpenRingEvents(ctlName, "B")
+	defer func() {
+		if txEv != nil {
+			txEv.Close()
+		}
+		if rxEv != nil {
+			rxEv.Close()
+		}
+	}()
+	release, err := acquireControlLock(ctx, ctlName)
+	if err != nil {
+		t.Fatalf("acquireControlLock: %v", err)
+	}
+	defer release()
+	tx := NewShmRingFromSegment(ctlSeg.A, ctlSeg.Mem)
+	rx := NewShmRingFromSegment(ctlSeg.B, ctlSeg.Mem)
+	tx.SetEvents(txEv)
+	rx.SetEvents(rxEv)
+	if err := writeCtlFrame(ctx, tx, FrameHeader{Type: FrameTypeCONNECT}, encodeConnectRequest(connectRequest{})); err != nil {
+		t.Fatalf("write CONNECT: %v", err)
+	}
+	fh, payload, err := readCtlFrame(ctx, rx)
+	if err != nil || fh.Type != FrameTypeACCEPT {
+		t.Fatalf("read response: type %v, err %v", fh.Type, err)
+	}
+	resp, err := decodeConnectResponse(payload)
+	if err != nil {
+		t.Fatalf("decode ACCEPT: %v", err)
+	}
+	return resp.segmentName
+}
+
+// TestAcceptedClientThatNeverMapsDoesNotBlockNextDial checks that the
+// listener keeps answering CONNECTs while an accepted client has not mapped
+// its data segment yet: one slow (or dead) client must not delay every other
+// client's connection setup by the client-ready timeout. The never-mapped
+// segment is released after that timeout.
+func TestAcceptedClientThatNeverMapsDoesNotBlockNextDial(t *testing.T) {
+	defer func(old time.Duration) { clientReadyTimeout = old }(clientReadyTimeout)
+	clientReadyTimeout = 3 * time.Second
+	name := fmt.Sprintf("shmsc_slowcl_%d", time.Now().UnixNano())
+	lis, err := NewShmListener(&ShmAddr{Name: name}, 2<<20, 1<<20, 1<<20)
+	if err != nil {
+		t.Fatalf("NewShmListener: %v", err)
+	}
+	acc := startAcceptLoop(lis)
+	defer assertNoSegmentFiles(t, name)
+	defer acc.stop()
+
+	stale := connectWithoutMapping(t, name)
+
+	// clientReadyTimeout (3 s here) bounds the wait for the stale client; the
+	// next dial must not have to wait it out.
+	opts := DefaultDialOptions()
+	opts.ConnectTimeout = 2 * time.Second
+	start := time.Now()
+	ct, err := DialShm(context.Background(), name, opts)
+	if err != nil {
+		t.Fatalf("dial behind a client that never mapped its segment: %v (after %v)", err, time.Since(start))
+	}
+	defer ct.Close(errors.New("test done"))
+	t.Logf("dial behind a never-mapping client took %v", time.Since(start))
+	acc.waitForAccepted(t, 1, 5*time.Second)
+	for _, s := range acc.segmentNames() {
+		if s == stale {
+			t.Errorf("listener accepted the never-mapped segment %q", s)
+		}
+	}
+	deadline := time.Now().Add(clientReadyTimeout + 5*time.Second)
+	for SegmentExists(stale) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never-mapped segment %q not released after the client-ready timeout", stale)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 const (
 	xprocEnvChild = "SHMSC_CTL_XPROC_CHILD"
 	xprocEnvName  = "SHMSC_CTL_XPROC_NAME"
