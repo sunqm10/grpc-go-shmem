@@ -45,13 +45,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// acquireControlLock acquires an exclusive flock on a sibling ".lock"
+// acquireControlFileLock acquires an exclusive flock on a sibling ".lock"
 // file next to the named control segment. It blocks until the lock is
 // granted or ctx is cancelled. The returned release function MUST be
 // invoked once the CONNECT/ACCEPT exchange completes; releasing it
 // before then leaves the control ring open for other clients to race
-// on. The release closure is idempotent.
-func acquireControlLock(ctx context.Context, ctlName string) (func(), error) {
+// on. The release closure is idempotent. Dialers use it through
+// acquireControlLock, which serializes the dialers of one process first.
+func acquireControlFileLock(ctx context.Context, ctlName string) (func(), error) {
 	lockPath := generateSegmentPath(ctlName) + ".lock"
 
 	// Open (creating if absent) with restrictive 0600 mode. The file
@@ -88,6 +89,7 @@ func acquireControlLock(ctx context.Context, ctlName string) (func(), error) {
 			return nil, fmt.Errorf("shm: flock control lock %q: %w", lockPath, err)
 		}
 		// Lock held by another client; wait and retry.
+		ctlFileLockPolls.Add(1)
 		pollTimer.Reset(pollInterval)
 		select {
 		case <-ctx.Done():

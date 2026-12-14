@@ -226,3 +226,52 @@ func TestAcceptedClientThatNeverMapsDoesNotBlockNextDial(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// TestControlLockInProcessHandOff checks that the dialers of one process hand
+// the exchange lock to each other directly instead of each polling the OS
+// file lock, which costs up to one poll interval (5 ms) per hand-off in a
+// burst of dials. With 8 concurrent acquirers and no other process, nobody
+// may have to wait on the file lock, and the lock stays exclusive.
+func TestControlLockInProcessHandOff(t *testing.T) {
+	ctlName := testSegName("handoff") + shmControlSuffix
+	defer removeControlLock(ctlName)
+	const n = 8
+	polls0 := ctlFileLockPolls.Load()
+	var (
+		start            = make(chan struct{})
+		wg               sync.WaitGroup
+		mu               sync.Mutex
+		holders, maxHeld int
+	)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			release, err := acquireControlLock(context.Background(), ctlName)
+			if err != nil {
+				t.Errorf("acquireControlLock: %v", err)
+				return
+			}
+			mu.Lock()
+			holders++
+			maxHeld = max(maxHeld, holders)
+			mu.Unlock()
+			time.Sleep(2 * time.Millisecond) // about one control exchange
+			mu.Lock()
+			holders--
+			mu.Unlock()
+			release()
+		}()
+	}
+	t0 := time.Now()
+	close(start)
+	wg.Wait()
+	t.Logf("%d in-process acquirers holding the lock ~2 ms each: %v", n, time.Since(t0))
+	if maxHeld != 1 {
+		t.Errorf("max concurrent holders = %d, want 1", maxHeld)
+	}
+	if polls := ctlFileLockPolls.Load() - polls0; polls != 0 {
+		t.Errorf("dialers of one process waited %d times on the file lock, want 0 (in-process hand-off)", polls)
+	}
+}

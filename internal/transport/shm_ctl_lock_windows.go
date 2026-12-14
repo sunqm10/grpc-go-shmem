@@ -42,11 +42,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// acquireControlLock acquires an exclusive byte-range lock on a
+// acquireControlFileLock acquires an exclusive byte-range lock on a
 // sibling ".lock" file next to the named control segment, blocking
 // until granted or ctx is cancelled. The returned release function
-// MUST be invoked once the CONNECT/ACCEPT exchange completes.
-func acquireControlLock(ctx context.Context, ctlName string) (func(), error) {
+// MUST be invoked once the CONNECT/ACCEPT exchange completes. Dialers
+// use it through acquireControlLock, which serializes the dialers of
+// one process first.
+func acquireControlFileLock(ctx context.Context, ctlName string) (func(), error) {
 	lockPath := generateSegmentPath(ctlName) + ".lock"
 
 	pathPtr, err := windows.UTF16PtrFromString(lockPath)
@@ -90,6 +92,7 @@ func acquireControlLock(ctx context.Context, ctlName string) (func(), error) {
 		// (997) can also surface with FAIL_IMMEDIATELY on some
 		// kernel paths; treat it as transient.
 		if errno, ok := lockErr.(windows.Errno); ok && (errno == windows.ERROR_LOCK_VIOLATION || errno == windows.ERROR_IO_PENDING) {
+			ctlFileLockPolls.Add(1)
 			select {
 			case <-ctx.Done():
 				windows.CloseHandle(handle)
