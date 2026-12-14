@@ -1480,6 +1480,19 @@ func (t *ShmServerTransport) Drain(debugData string) {
 	}
 }
 
+// drainIfActive drains the transport if it is open and has streams in flight,
+// and reports whether it did. With no streams the caller should close it.
+func (t *ShmServerTransport) drainIfActive(debugData string) bool {
+	t.mu.Lock()
+	active := len(t.streams)
+	t.mu.Unlock()
+	if t.closed.Load() || active == 0 {
+		return false
+	}
+	t.Drain(debugData)
+	return true
+}
+
 // internalServerTransport methods
 
 // writeHeader writes header metadata for a stream

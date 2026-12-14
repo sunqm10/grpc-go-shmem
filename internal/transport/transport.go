@@ -253,16 +253,22 @@ func copyOutIfBorrowed(buf mem.Buffer, borrowed func([]byte) bool) mem.Buffer {
 
 // drainAndFree removes any queued messages and frees their buffers. It does
 // not mutate the buffer error state; callers should invoke this only when the
-// stream is ending and no further reads are expected.
+// stream is ending.
+//
+// The terminal error stays readable: draining also consumes the queued error
+// message, and put drops everything once b.err is set, so without re-queueing
+// it a reader that was not already parked on the channel would block forever
+// (its context deadline cannot rescue it either, because the client read path
+// waits on the channel again after its ctx fires).
 func (b *recvBuffer) drainAndFree() {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	backlog := b.backlog
 	b.backlog = nil
 	// Keep the compaction bookkeeping (added upstream in v1.86) consistent
 	// with the now-empty backlog.
 	b.uncompactedSuffixLen = 0
 	b.uncompactedBytes = 0
-	b.mu.Unlock()
 
 	for _, m := range backlog {
 		if m.buffer != nil {
@@ -277,6 +283,9 @@ func (b *recvBuffer) drainAndFree() {
 				m.buffer.Free()
 			}
 		default:
+			if b.err != nil {
+				b.c <- recvMsg{err: b.err} // the channel was just emptied
+			}
 			return
 		}
 	}

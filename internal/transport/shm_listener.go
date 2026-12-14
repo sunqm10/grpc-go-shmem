@@ -534,7 +534,7 @@ func (l *ShmListener) Close() error {
 		l.activeSegments = make(map[string]*shmConn)
 		l.mu.Unlock()
 		for _, c := range conns {
-			_ = c.Close()
+			c.closeForListener()
 		}
 	})
 	return nil
@@ -587,6 +587,25 @@ func (c *shmConn) Write(_ []byte) (n int, err error) {
 		return 0, io.ErrClosedPipe
 	}
 	return 0, fmt.Errorf("shmConn.Write: %w (use the embedded ShmServerTransport instead)", io.ErrClosedPipe)
+}
+
+// closeForListener ends an accepted connection because its listener is
+// closing. A connection with no streams is closed at once. One with streams in
+// flight is drained instead (GOAWAY, then close when the last stream ends):
+// grpc.Server.GracefulStop closes its listeners BEFORE draining its transports,
+// so closing here would kill the very RPCs GracefulStop promises to finish.
+// The server still closes the transport itself on Stop, and the connection's
+// resources are released as soon as the transport has closed.
+func (c *shmConn) closeForListener() {
+	t := c.transport
+	if t == nil || !t.drainIfActive("listener closed") {
+		_ = c.Close()
+		return
+	}
+	go func() {
+		<-t.errCh
+		_ = c.Close()
+	}()
 }
 
 // Close closes the connection

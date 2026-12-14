@@ -228,7 +228,8 @@ type shmClientTransport struct {
 	// onClose is a callback invoked when the transport is closed.
 	// This is used by ClientConn/addrConn to track connectivity state.
 	// RFC A73: Required for proper subchannel lifecycle management.
-	onClose func(GoAwayInfo)
+	onClose     func(GoAwayInfo)
+	onCloseOnce sync.Once
 
 	// authInfo stores the authentication information from security handshake.
 	authInfo credentials.AuthInfo
@@ -809,6 +810,14 @@ func newShmClientTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*s
 		if t.closed.Load() {
 			return
 		}
+		// The server closed the rings. It does that at the end of a graceful
+		// drain, right after writing the last streams' TRAILERS; tearing down
+		// here would fail those streams before the reader has consumed their
+		// TRAILERS. The reader drains everything already published, then sees
+		// the closed ring and closes the transport itself.
+		if errors.Is(err, ErrRingClosed) {
+			return
+		}
 		go t.Close(fmt.Errorf("shm client: async write failed: %w", err))
 	})
 	// Register the lockless WU drain callback. Invoked by writeLoop
@@ -876,6 +885,19 @@ func newShmClientTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*s
 // RFC A73: This integrates with gRPC's ClientConn connectivity state management.
 func (t *shmClientTransport) SetOnClose(f func(GoAwayInfo)) {
 	t.onClose = f
+}
+
+// notifyClose invokes the onClose callback exactly once: on the first GOAWAY
+// (as the HTTP/2 client does), or at Close if no GOAWAY arrived. Until it runs
+// grpc-go keeps picking this transport, and a draining transport refuses every
+// new stream with a transparently retryable error, so new RPCs would spin on
+// it until their deadline.
+func (t *shmClientTransport) notifyClose() {
+	t.onCloseOnce.Do(func() {
+		if t.onClose != nil {
+			t.onClose(GoAwayInfo{Reason: t.goAwayReason})
+		}
+	})
 }
 
 // ConfigureKeepalive sets keepalive parameters and starts the keepalive
@@ -1102,6 +1124,9 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 				dbg = string(payload)
 			}
 			t.setGoAwayReason(fh.Flags, dbg)
+			// Tell grpc-go before refusing new streams, so it stops picking
+			// this transport (mirrors the HTTP/2 client's handleGoAway).
+			t.notifyClose()
 			t.draining.Store(true)
 			select {
 			case <-t.goAwayCh:
@@ -1430,8 +1455,17 @@ func (t *shmClientTransport) Close(err error) {
 			}
 		}
 		t.mu.Unlock()
+		// A transport failure is Unavailable for the RPCs still on it, as in the
+		// HTTP/2 client; a plain error here would reach the application as
+		// codes.Unknown. The streams are NOT marked unprocessed: without a GOAWAY
+		// covering them their outcome is unknown.
+		msg := "transport closed"
+		if err != nil {
+			msg = err.Error()
+		}
+		st := status.New(codes.Unavailable, msg)
 		for _, stream := range streams {
-			t.closeStream(stream, err, false, 0, status.Convert(err), nil, false)
+			t.closeStream(stream, st.Err(), false, 0, st, nil, false)
 		}
 
 		// Stop the reader goroutine. Under the eventfd waker the reader
@@ -1501,9 +1535,7 @@ func (t *shmClientTransport) Close(err error) {
 
 		// RFC A73: Invoke onClose callback to notify ClientConn of transport closure.
 		// This allows the addrConn to update connectivity state properly.
-		if t.onClose != nil {
-			t.onClose(GoAwayInfo{Reason: t.goAwayReason})
-		}
+		t.notifyClose()
 	})
 }
 
