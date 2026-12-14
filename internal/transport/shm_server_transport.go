@@ -85,6 +85,10 @@ type ShmServerTransport struct {
 	streams    map[uint32]*ServerStream
 	handleFunc func(ServerStreamIface)
 	maxStreams uint32
+	// lastStreamID is the highest client stream ID accepted for processing,
+	// sent as a GOAWAY's Last-Stream-ID. Guarded by mu; streams are only
+	// accepted while not draining or closed, re-checked under mu.
+	lastStreamID uint32
 
 	// cachedStream caches the only active stream pointer for single-stream
 	// connections, allowing frame dispatch to skip the map lookup + RLock.
@@ -228,8 +232,18 @@ func (t *ShmServerTransport) sendGoAway(flags uint8, debugData string) {
 	_ = t.frameWriter.enqueue(frameEntry{
 		ctx:     context.Background(),
 		fh:      FrameHeader{Type: FrameTypeGOAWAY, Flags: flags},
-		payload: []byte(debugData),
+		payload: t.goAwayPayload(debugData),
 	})
+}
+
+// goAwayPayload encodes a GOAWAY carrying the highest accepted stream ID.
+// Callers set draining or closed first; handleHeaders re-checks both under mu
+// before accepting a stream, so no stream above the snapshot is processed.
+func (t *ShmServerTransport) goAwayPayload(debugData string) []byte {
+	t.mu.RLock()
+	last := t.lastStreamID
+	t.mu.RUnlock()
+	return goawayPayloadH2(last, debugData)
 }
 
 // addSendQuota credits outbound send-quota and pings the writer
@@ -518,20 +532,22 @@ func (t *ShmServerTransport) sendBDPPing() {
 	})
 }
 
+// rejectNewStream refuses a stream the server will not process (over the
+// concurrent-stream limit, or arriving while draining) with
+// RST_STREAM(REFUSED_STREAM), as gRFC G3 requires: the client then knows the
+// stream is unprocessed and may retry it. It does not drain the connection;
+// the streams already accepted are unaffected. msg is for debugging only.
 func (t *ShmServerTransport) rejectNewStream(streamID uint32, msg string) {
 	if t.closed.Load() || t.serverToClient == nil {
 		return
 	}
-	// Best-effort send GOAWAY as a signal to stop creating new streams.
-	t.sendGoAway(GoAwayFlagDRAINING, msg)
-
-	trailers := encodeTrailers(TrailersV1{Version: 1, GRPCStatusCode: uint32(codes.Unavailable), GRPCStatusMsg: msg})
-	fh := FrameHeader{Type: FrameTypeTRAILERS, StreamID: streamID, Length: uint32(len(trailers))}
-
+	if shmDebugEnabled {
+		shmDebugf("[DEBUG] shmServerTransport: refusing stream %d: %s", streamID, msg)
+	}
 	_ = t.frameWriter.enqueue(frameEntry{
 		ctx:     context.Background(),
-		fh:      fh,
-		payload: trailers,
+		fh:      FrameHeader{Type: FrameTypeCANCEL, StreamID: streamID},
+		payload: rstStreamPayload(H2ErrRefusedStream),
 	})
 }
 
@@ -781,8 +797,8 @@ func (t *ShmServerTransport) processIncomingData(ctx context.Context) {
 			// Client is draining or closing the connection.
 			// Enter draining mode so we stop accepting new streams, and close once
 			// all active streams complete.
+			_, dbg := parseGoAwayPayloadH2(payload)
 			if fh.Flags&GoAwayFlagIMMEDIATE != 0 {
-				dbg := string(payload)
 				if dbg == "" {
 					dbg = "received GOAWAY (immediate)"
 				}
@@ -794,7 +810,7 @@ func (t *ShmServerTransport) processIncomingData(ctx context.Context) {
 			// Record draining state once.
 			if t.draining.CompareAndSwap(false, true) {
 				t.mu.Lock()
-				t.drainDebugData = string(payload)
+				t.drainDebugData = dbg
 				if t.drainDebugData == "" {
 					t.drainDebugData = "received GOAWAY (draining)"
 				}
@@ -1013,6 +1029,9 @@ func (t *ShmServerTransport) handleHeaders(ctx context.Context, streamID uint32,
 	}
 	t.streams[streamID] = s
 	t.streamInFlow[streamID] = &s.fc
+	if streamID > t.lastStreamID {
+		t.lastStreamID = streamID
+	}
 	// Update single-stream cache.
 	if len(t.streams) == 1 {
 		t.cachedStream.Store(&serverStreamCache{stream: s, streamID: streamID})
@@ -1226,7 +1245,9 @@ func (t *ShmServerTransport) handlePing(ctx context.Context, payload []byte) {
 	strikes := t.pingStrikes
 	t.mu.Unlock()
 	if strikes > maxPingStrikes {
-		// Send GOAWAY and close.
+		// Send GOAWAY and close. Stop accepting streams first so none is
+		// accepted above the GOAWAY's Last-Stream-ID before Close runs.
+		t.draining.Store(true)
 		t.sendGoAway(GoAwayFlagIMMEDIATE, "too_many_pings")
 		go t.Close(errors.New("too many pings from client"))
 	}
@@ -1384,7 +1405,7 @@ func (t *ShmServerTransport) Close(err error) {
 			t.frameWriter.tryEnqueueNonBlocking(frameEntry{
 				ctx:     context.Background(),
 				fh:      FrameHeader{Type: FrameTypeGOAWAY, Flags: GoAwayFlagIMMEDIATE},
-				payload: []byte("server closing"),
+				payload: t.goAwayPayload("server closing"),
 			})
 		}
 

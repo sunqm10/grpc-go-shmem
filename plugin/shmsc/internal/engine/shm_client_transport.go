@@ -1119,10 +1119,7 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 		// Transport-level frames are not associated with a particular stream.
 		switch fh.Type {
 		case FrameTypeGOAWAY:
-			var dbg string
-			if len(payload) > 0 {
-				dbg = string(payload)
-			}
+			lastStreamID, dbg := parseGoAwayPayloadH2(payload)
 			t.setGoAwayReason(fh.Flags, dbg)
 			// Tell grpc-go before refusing new streams, so it stops picking
 			// this transport (mirrors the HTTP/2 client's handleGoAway).
@@ -1133,6 +1130,22 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 				// already closed
 			default:
 				close(t.goAwayCh)
+			}
+			// Streams above Last-Stream-ID were not processed by the server:
+			// fail them now, marked unprocessed so grpc-go can transparently
+			// retry them elsewhere. NewStream observes draining under t.mu,
+			// so no stream can be added after this snapshot.
+			t.mu.Lock()
+			var refused []*shmClientStream
+			for id, s := range t.streams {
+				if id > lastStreamID {
+					refused = append(refused, s)
+				}
+			}
+			t.mu.Unlock()
+			for _, s := range refused {
+				s.unprocessed.Store(true)
+				t.closeStream(s, errStreamDrain, false, 0, status.New(codes.Unavailable, "the stream is rejected because server is draining the connection"), nil, false)
 			}
 			if fh.Flags&GoAwayFlagIMMEDIATE != 0 {
 				release()
@@ -1375,6 +1388,16 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 			release()
 
 		case FrameTypeCANCEL:
+			if code, ok := rstStreamCode(payload); ok && code == H2ErrRefusedStream {
+				// The server refused the stream before processing it (stream
+				// limit, or draining): unprocessed, so grpc-go may
+				// transparently retry it. The transport never replays it.
+				release()
+				stream.unprocessed.Store(true)
+				st := status.New(codes.Unavailable, "transport: stream refused by the server (RST_STREAM REFUSED_STREAM)")
+				t.closeStream(stream, st.Err(), false, 0, st, nil, false)
+				continue
+			}
 			// Server cancelled the stream
 			stream.write(recvMsg{err: context.Canceled})
 			release()
@@ -1413,7 +1436,7 @@ func (t *shmClientTransport) Close(err error) {
 			t.frameWriter.tryEnqueueNonBlocking(frameEntry{
 				ctx:     context.Background(),
 				fh:      FrameHeader{Type: FrameTypeGOAWAY, Flags: GoAwayFlagIMMEDIATE},
-				payload: []byte("client closing"),
+				payload: goawayPayloadH2(0, "client closing"),
 			})
 		}
 
@@ -1560,7 +1583,7 @@ func (t *shmClientTransport) GracefulClose() {
 		_ = t.frameWriter.enqueue(frameEntry{
 			ctx:     context.Background(),
 			fh:      FrameHeader{Type: FrameTypeGOAWAY, Flags: GoAwayFlagDRAINING},
-			payload: []byte("draining"),
+			payload: goawayPayloadH2(0, "draining"),
 		})
 	}
 
@@ -2115,6 +2138,18 @@ func (t *shmClientTransport) onDataFrameReceived(streamID uint32, size uint32) {
 	}
 }
 
+// releaseStreamQuotaLocked returns one stream slot and wakes a NewStream
+// waiting for one. Caller holds t.mu.
+func (t *shmClientTransport) releaseStreamQuotaLocked() {
+	t.streamQuota++
+	if t.streamQuota > 0 && t.waitingStreams > 0 {
+		select {
+		case t.streamsQuotaAvailable <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // closeStream closes the given stream and cleans up resources.
 // This is called by ClientStream.Close() to terminate the stream.
 func (t *shmClientTransport) closeStream(s *shmClientStream, err error, rst bool, _ http2.ErrCode, st *status.Status, mdata map[string][]string, _ bool) {
@@ -2183,29 +2218,36 @@ func (t *shmClientTransport) closeStream(s *shmClientStream, err error, rst bool
 	default:
 	}
 	delete(t.streamInFlow, s.id)
-	t.streamQuota++
-	if t.streamQuota > 0 && t.waitingStreams > 0 {
-		select {
-		case t.streamsQuotaAvailable <- struct{}{}:
-		default:
-		}
+	sendRST := rst && !t.closed.Load()
+	if !sendRST {
+		t.releaseStreamQuotaLocked()
 	}
 	shouldClose = t.draining.Load() && len(t.streams) == 0 && !t.closed.Load()
 	t.mu.Unlock()
 
 	// Send CANCEL frame if requested
-	if rst && !t.closed.Load() {
-		fh := FrameHeader{
-			StreamID: s.id,
-			Type:     FrameTypeCANCEL,
-			Flags:    0,
+	if sendRST {
+		entry := frameEntry{
+			ctx: context.Background(),
+			fh: FrameHeader{
+				StreamID: s.id,
+				Type:     FrameTypeCANCEL,
+				Flags:    0,
+			},
 		}
-		// Best effort - ignore errors since stream is closing anyway
-		_ = t.frameWriter.enqueue(frameEntry{
-			ctx:     context.Background(),
-			fh:      fh,
-			payload: nil,
-		})
+		// Return the stream quota only once the RST_STREAM is on the ring.
+		// The server frees its slot when it reads the RST; a stream opened
+		// in the freed client slot must not reach the server ahead of it,
+		// or a server at its stream limit refuses the new stream. (Inline
+		// ring writes can overtake queued entries, so queue order alone is
+		// not enough.) Best effort: the quota is returned even if the write
+		// fails, since the transport is then closing anyway.
+		go func() {
+			_ = t.frameWriter.enqueueAndWait(entry)
+			t.mu.Lock()
+			t.releaseStreamQuotaLocked()
+			t.mu.Unlock()
+		}()
 	}
 
 	// Close the done channel to unblock waiters

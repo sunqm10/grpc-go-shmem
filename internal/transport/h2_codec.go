@@ -950,14 +950,36 @@ func rstStreamPayload(code H2ErrorCode) []byte {
 }
 
 // goawayPayloadH2 encodes a GOAWAY payload. layout: lastStreamID(4) +
-// errorCode(4) + opaque debug data. We pack the payload (a UTF-8
-// debug message) into the debug-data section and use NoError as the code.
-func goawayPayloadH2(custom []byte) []byte {
-	out := make([]byte, 8+len(custom))
-	binary.BigEndian.PutUint32(out[0:4], 0) // lastStreamID
+// errorCode(4) + opaque debug data. The debug message goes in the debug-data
+// section and the code is NoError. The in-memory GOAWAY frame carries this
+// encoded payload, in both directions, so the sender's Last-Stream-ID reaches
+// the wire: Last-Stream-ID is the highest peer-initiated stream the sender
+// has processed or may still process (0 from a client, which processes no
+// server-initiated streams); the peer treats streams above it as unprocessed.
+func goawayPayloadH2(lastStreamID uint32, debug string) []byte {
+	out := make([]byte, 8+len(debug))
+	binary.BigEndian.PutUint32(out[0:4], lastStreamID&0x7FFFFFFF)
 	binary.BigEndian.PutUint32(out[4:8], uint32(H2ErrNoError))
-	copy(out[8:], custom)
+	copy(out[8:], debug)
 	return out
+}
+
+// parseGoAwayPayloadH2 decodes a received GOAWAY payload into its
+// Last-Stream-ID and debug data. The codec has already rejected payloads
+// shorter than 8 bytes.
+func parseGoAwayPayloadH2(p []byte) (lastStreamID uint32, debug string) {
+	if len(p) < 8 {
+		return 0, ""
+	}
+	return binary.BigEndian.Uint32(p[0:4]) & 0x7FFFFFFF, string(p[8:])
+}
+
+// rstStreamCode decodes a received RST_STREAM payload's error code.
+func rstStreamCode(p []byte) (H2ErrorCode, bool) {
+	if len(p) < 4 {
+		return 0, false
+	}
+	return H2ErrorCode(binary.BigEndian.Uint32(p[0:4])), true
 }
 
 // readFrameH2 reads one logical SHM frame from a ring whose wire format is
@@ -2048,9 +2070,15 @@ func writeFrameH2(ctx context.Context, tx *ShmRing, fh FrameHeader, payload []by
 		}
 		h2payload = h2EncodeTrailers(enc, scratch, tv)
 	case FrameTypeCANCEL:
-		h2payload = rstStreamPayload(H2ErrCancel)
+		// A 4-byte payload is an explicit error code (REFUSED_STREAM from a
+		// server refusing a stream); otherwise the stream is cancelled.
+		if len(payload) == 4 {
+			h2payload = payload
+		} else {
+			h2payload = rstStreamPayload(H2ErrCancel)
+		}
 	case FrameTypeGOAWAY:
-		h2payload = goawayPayloadH2(payload)
+		h2payload = payload // already encoded by goawayPayloadH2
 	case FrameTypeMESSAGE, FrameTypeWindowUpdate, FrameTypePING, FrameTypePONG:
 		h2payload = payload
 	case FrameTypeHALFCLOSE:
