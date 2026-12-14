@@ -196,45 +196,25 @@ func (t *shmServerTransport) updateStreamCache() {
 // BEFORE any streams have been accepted. No stream is yet registered at
 // this point so direct field writes are race-free.
 //
-// Why this hook exists: ShmListener.Accept constructs the transport with
-// no access to grpc.ServerOption values, so prior to this method the SHM
-// server transport always used the package-default shmInitialWindowSize
-// (32 MiB) regardless of grpc.InitialWindowSize, silently violating
-// HTTP/2 flow-control symmetry and producing a real deadlock when a
-// client dialed grpc.WithInitialWindowSize(65535) while the server
-// retained the 32 MiB receive window + 8 MiB WindowUpdate threshold:
-// the small client window would be exhausted in one 64 KiB write while
-// the server accumulated drip credit far below threshold and never
-// emitted a WINDOW_UPDATE.
+// ShmListener.Accept constructs the transport with no access to
+// grpc.ServerOption values, hence this hook.
 //
 // Mutated fields:
-//   - initialWindowSize: applied if InitialWindowSize >= defaultWindowSize
-//     (matching the stock http2_server.go gate). Drives per-stream
-//     inFlow.limit at stream creation and the WindowUpdate emission
-//     threshold via wuThreshold below.
-//   - wuThreshold: recomputed from the new initialWindowSize so the
-//     receiver-side WU emission threshold tracks the effective stream
-//     window.
-//   - connInFlow.limit: applied only if InitialConnWindowSize > 0 (opt-in
-//     clamp). Default behaviour leaves conn limit at maxWindowSize so SHM
-//     transports retain the high-throughput "ring is the conn-level
-//     back-pressure" property in production.
 //   - maxStreams: applied if config.MaxStreams > 0.
+//
+// The flow-control windows are fixed by the SHM/H2-1 profile on both peers
+// and are not taken from the options; see the body.
 //
 // Safe to call only before HandleStreams begins serving; ApplyServerConfig
 // must not race with any stream-creation path.
 func (t *shmServerTransport) ApplyServerBuildOptions(opts server.BuildOptions) {
-	if opts.InitialWindowSize >= defaultWindowSize && opts.InitialWindowSize <= maxWindowSize {
-		t.initialWindowSize = int32(opts.InitialWindowSize)
-		t.wuThreshold.Store(computeWUThreshold(int32(opts.InitialWindowSize)))
-	}
-	if opts.InitialConnWindowSize > 0 && opts.InitialConnWindowSize <= maxWindowSize {
-		t.connInFlow = trInFlow{limit: opts.InitialConnWindowSize}
-		t.connInFlow.updateEffectiveWindowSize()
-		// Keep connSendQuota at its construction default (maxWindowSize); the
-		// conn-level receive window (connInFlow.limit) governs when the SERVER
-		// emits conn-level WindowUpdate frames.
-	}
+	// opts.InitialWindowSize / InitialConnWindowSize are deliberately NOT
+	// applied: SHM/H2-1 has no SETTINGS, so the client cannot learn a
+	// server-chosen window and both peers must use the profile values (gRFC
+	// G3, "Connection preface and profile"). A server-only window made the
+	// two ends disagree on the window: the server capped its send quota at
+	// the option while the client, crediting against the 32 MiB profile
+	// window, never sent a WINDOW_UPDATE, hanging any larger response.
 	if opts.MaxConcurrentStreams > 0 {
 		// maxStreams gates new-stream admission via rejectNewStream; pre-stream
 		// mutation is safe here.

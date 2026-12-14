@@ -70,6 +70,13 @@ type DialOptions struct {
 	// default used by TCP / UDS) to exercise HTTP/2-compatible flow
 	// control: the producer chunks writes under the window and the
 	// receiver credits WINDOW_UPDATE per consumed bytes.
+	//
+	// There is no SETTINGS exchange on SHM/H2-1, so the peer cannot learn
+	// this value: it is applied on this side only and MUST match the peer's
+	// window, or the two ends disagree and the larger-window side never
+	// credits the smaller-window sender. The grpc-go window options are
+	// therefore not wired to it (see NewShmClient); in-process tests that
+	// need small windows on both peers use ConfigureShmFlowControlForBench.
 	InitialWindowSize int32
 
 	// InitialConnWindowSize overrides the connection-level HTTP/2
@@ -340,8 +347,8 @@ func DialShm(ctx context.Context, addr string, opts *DialOptions) (ClientTranspo
 		}
 		clientTransport.singleStreamMode = opts.SingleStreamMode
 		// Override flow-control windows when the caller requested
-		// non-default sizes. This is how grpc.WithInitialWindowSize /
-		// WithInitialConnWindowSize take effect on the SHM transport.
+		// non-default sizes (direct DialOptions callers only; the grpc-go
+		// window options are not wired here, see DialOptions).
 		// With production defaults (opts.* <= 0) the transport keeps
 		// its 2 GiB quotas i.e. flow control disabled, ring buffer
 		// is the only backpressure. With non-default values both

@@ -284,17 +284,13 @@ func NewShmClient(connectCtx, _ context.Context, addr resolver.Address, opts Con
 	if opts.KeepaliveParams != (keepalive.ClientParameters{}) {
 		dialOpts.KeepaliveParams = opts.KeepaliveParams
 	}
-	// Propagate flow-control window overrides from gRPC dial options
-	// (grpc.WithInitialWindowSize / WithInitialConnWindowSize). These
-	// reach us through ConnectOptions; we just forward them. With the
-	// default zero values the SHM transport keeps its 2 GiB quota
-	// (flow control disabled, ring buffer is backpressure).
-	if opts.InitialWindowSize > 0 {
-		dialOpts.InitialWindowSize = opts.InitialWindowSize
-	}
-	if opts.InitialConnWindowSize > 0 {
-		dialOpts.InitialConnWindowSize = opts.InitialConnWindowSize
-	}
+	// The gRPC flow-control window options (opts.InitialWindowSize /
+	// InitialConnWindowSize) are deliberately NOT forwarded. SHM/H2-1 has
+	// no SETTINGS exchange, so the server cannot learn a client-chosen
+	// window and both peers must use the profile values (gRFC G3,
+	// "Connection preface and profile"). Applying a window on the client
+	// only capped its send quota while the server, crediting against the
+	// 32 MiB profile window, never sent a WINDOW_UPDATE.
 
 	// Use connect context timeout if available
 	if deadline, ok := connectCtx.Deadline(); ok {

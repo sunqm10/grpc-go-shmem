@@ -47,14 +47,15 @@ func DialClient(connectCtx context.Context, addr string, singleStream bool, opts
 		}
 	}
 	dopts.KeepaliveParams = opts.Keepalive
-	// Flow-control windows: apply only when in the valid HTTP/2 range so an
-	// out-of-range uint32 cannot wrap negative on the int32 conversion.
-	if opts.InitialWindowSize >= defaultWindowSize && opts.InitialWindowSize <= maxWindowSize {
-		dopts.InitialWindowSize = int32(opts.InitialWindowSize)
-	}
-	if opts.InitialConnWindowSize > 0 && opts.InitialConnWindowSize <= maxWindowSize {
-		dopts.InitialConnWindowSize = int32(opts.InitialConnWindowSize)
-	}
+	// Flow-control windows (opts.InitialWindowSize / InitialConnWindowSize)
+	// are deliberately NOT applied. SHM/H2-1 has no SETTINGS exchange, so an
+	// endpoint has no way to tell its peer about a non-profile window: the
+	// profile fixes the initial stream and connection credit for both peers
+	// (gRFC G3, "Connection preface and profile"). Applying a window on one
+	// side only made the two ends disagree -- the client sized its send
+	// quota from its own option while the server credited against the 32 MiB
+	// profile window and never sent a WINDOW_UPDATE, hanging any message
+	// larger than the option -- see TestFlowControlWindowOptions.
 	// Security is FAIL-CLOSED. grpc-go passes a non-nil insecure credential for an
 	// insecure channel; a real (non-insecure) transport credential means the
 	// application configured transport security that this version of the SHM

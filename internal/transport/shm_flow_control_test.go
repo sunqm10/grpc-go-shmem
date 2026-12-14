@@ -729,19 +729,14 @@ func TestShmFlowControl_RealOptionPath_NoDeadlock(t *testing.T) {
 	}
 }
 
-// TestShmServerTransport_ApplyServerConfig validates that grpc.ServerOption
-// flow-control values (grpc.InitialWindowSize, grpc.InitialConnWindowSize,
-// grpc.MaxConcurrentStreams) reach the SHM server transport via the
-// ServerTransportProvider fast path in transport.NewServerTransport. The
-// pre-fix server transport had no path to receive ServerConfig because
-// ShmListener.Accept constructed it without access to grpc.ServerOption,
-// causing a real production deadlock when a client dialed
-// grpc.WithInitialWindowSize(65535) while the server retained the 32 MiB
-// shm-tuned default window + 8 MiB WindowUpdate emission threshold.
-//
-// This test asserts the new ApplyServerConfig hook actually mutates the
-// transport's flow-control fields so subsequent stream creation and
-// WindowUpdate emission honour the user's configuration.
+// TestShmServerTransport_ApplyServerConfig validates that ServerConfig
+// reaches the SHM server transport via the ServerTransportProvider fast path
+// in transport.NewServerTransport: grpc.MaxConcurrentStreams is applied,
+// while grpc.InitialWindowSize / InitialConnWindowSize are NOT. SHM/H2-1 has
+// no SETTINGS, so the client cannot learn a server-chosen window; applying
+// one on the server only made the two peers disagree (a request larger than
+// the option failed the server's receive check, and responses larger than it
+// hung waiting for a WINDOW_UPDATE the client never sent).
 func TestShmServerTransport_ApplyServerConfig(t *testing.T) {
 	const userWindow = 64 * 1024
 	const userConnWindow = 128 * 1024
@@ -783,15 +778,14 @@ func TestShmServerTransport_ApplyServerConfig(t *testing.T) {
 	postThreshold := srv.wuThreshold.Load()
 	postMaxStreams := srv.maxStreams
 
-	if postWindow != int32(userWindow) {
-		t.Errorf("post-Apply initialWindowSize=%d, want %d (Bug 3 regression: server still on shm-tuned default)", postWindow, userWindow)
+	if postWindow != preWindow {
+		t.Errorf("post-Apply initialWindowSize=%d, want the profile window %d (ServerConfig.InitialWindowSize must not be applied)", postWindow, preWindow)
 	}
-	wantThreshold := computeWUThreshold(int32(userWindow))
-	if postThreshold != wantThreshold {
-		t.Errorf("post-Apply wuThreshold=%d, want %d (Bug 3 regression: WU threshold did not track ServerConfig.InitialWindowSize)", postThreshold, wantThreshold)
+	if postThreshold != preThreshold {
+		t.Errorf("post-Apply wuThreshold=%d, want %d (unchanged)", postThreshold, preThreshold)
 	}
-	if postConnLimit != uint32(userConnWindow) {
-		t.Errorf("post-Apply connInFlow.limit=%d, want %d", postConnLimit, userConnWindow)
+	if postConnLimit != uint32(maxWindowSize) {
+		t.Errorf("post-Apply connInFlow.limit=%d, want the profile window %d (ServerConfig.InitialConnWindowSize must not be applied)", postConnLimit, maxWindowSize)
 	}
 	if postMaxStreams != userMaxStreams {
 		t.Errorf("post-Apply maxStreams=%d, want %d", postMaxStreams, userMaxStreams)

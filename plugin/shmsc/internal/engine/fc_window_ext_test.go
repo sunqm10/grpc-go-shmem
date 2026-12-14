@@ -315,6 +315,42 @@ func runFCWorkload(t *testing.T, c testpb.BenchmarkServiceClient, sizes []int, c
 
 var fcSizes = []int{256 << 10, 1 << 20, 4 << 20}
 
+// TestFlowControlWindowOptions configures 64 KiB stream and connection
+// windows through the public grpc-go options, on the client only, the server
+// only, and both. SHM/H2-1 has no SETTINGS, so no endpoint can tell its peer
+// about a non-profile window; the profile windows (32 MiB stream, 2^31-1
+// connection) therefore stay in force and the ledger checks against them.
+//
+// Before the fix the options were applied unilaterally: with the client-only
+// option the client capped its send quota at 64 KiB while the server, still
+// crediting against 32 MiB, never sent a WINDOW_UPDATE, so the first 256 KiB
+// UnaryCall hung until its deadline; with options on both peers the
+// receivers' connection pre-credit lifted the peer's connection window past
+// 2^31-1.
+func TestFlowControlWindowOptions(t *testing.T) {
+	const w = 64 << 10
+	sopts := []grpc.ServerOption{grpc.InitialWindowSize(w), grpc.InitialConnWindowSize(w)}
+	dopts := []grpc.DialOption{grpc.WithInitialWindowSize(w), grpc.WithInitialConnWindowSize(w)}
+	for _, tc := range []struct {
+		name  string
+		sopts []grpc.ServerOption
+		dopts []grpc.DialOption
+	}{
+		{"client-only", nil, dopts},
+		{"server-only", sopts, nil},
+		{"both", sopts, dopts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prof := int64(engine.ShmInitialWindowSize())
+			l := newFCLedger(prof, prof)
+			l.install(t)
+			c := fcServer(t, tc.sopts, tc.dopts)
+			runFCWorkload(t, c, fcSizes, 16)
+			l.check(t)
+		})
+	}
+}
+
 // TestFlowControlDefaultProfile runs the workload under the shipped SHM/H2-1
 // parameters (32 MiB stream window, 2^31-1 connection window).
 func TestFlowControlDefaultProfile(t *testing.T) {
