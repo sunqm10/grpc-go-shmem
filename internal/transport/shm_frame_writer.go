@@ -313,6 +313,17 @@ type frameEntry struct {
 	// calc). fh.Flags carries MessageFlagEndStream / MORE.
 	protoBytes []byte
 	protoSize  int
+
+	// onWrite, if set on a TRAILERS entry, runs on the writer goroutine
+	// immediately BEFORE the trailer bytes are committed to the ring —
+	// i.e. before the peer can possibly observe end-of-stream. It mirrors
+	// headerFrame.onWrite in the HTTP/2 transport, where loopy calls
+	// deleteStream before writing trailers. The server uses it to remove
+	// the stream from its active set at that point, so a client that
+	// releases its stream quota on seeing TRAILERS and immediately opens a
+	// new stream cannot be refused for exceeding MaxConcurrentStreams.
+	// Not called when the trailer is discarded rather than emitted.
+	onWrite func()
 }
 
 const (
@@ -945,6 +956,9 @@ func (w *shmFrameWriter) streamHasPendingData(sid uint32, s *Stream) bool {
 // sender's doneCh. Caller MUST have already verified no DATA is
 // pending for this stream.
 func (w *shmFrameWriter) emitTrailerEntry(entry frameEntry) {
+	if entry.onWrite != nil {
+		entry.onWrite()
+	}
 	err := writeFrame(entry.ctx, w.tx, entry.fh, entry.payload)
 	if entry.streamPtr != nil {
 		// Swap state inside the writer at TRAILERS-emit time so

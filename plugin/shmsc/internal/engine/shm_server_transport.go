@@ -1839,6 +1839,23 @@ func (t *shmServerTransport) writeStatus(s *shmServerStream, st *status.Status) 
 		payload:   payload,
 		doneCh:    doneCh,
 		streamPtr: &s.streamBase,
+		// Retire the stream from the active set BEFORE the trailer can
+		// reach the client. Deleting only after <-doneCh (below) left a
+		// window in which the client had already seen TRAILERS, released
+		// its stream quota and sent HEADERS for a new stream, while this
+		// stream was still counted in len(t.streams); handleHeaders then
+		// refused the new stream with "max concurrent streams exceeded".
+		// Same ordering as the HTTP/2 server (deleteStream in onWrite).
+		// Safe to take t.mu here: no t.mu critical section waits on the
+		// frame writer. The delete below stays for the discard paths,
+		// where onWrite is never invoked, and is idempotent otherwise.
+		onWrite: func() {
+			t.mu.Lock()
+			delete(t.streams, s.id)
+			delete(t.streamInFlow, s.id)
+			t.updateStreamCache()
+			t.mu.Unlock()
+		},
 	}
 	if !t.frameWriter.trySend(entry) {
 		putDoneCh(doneCh)
