@@ -216,6 +216,11 @@ type shmFrameWriter struct {
 	// mirrors deferredTrailers; at most one per stream (gRPC's one-Last-
 	// per-stream contract). Lazy-allocated in newShmFrameWriter.
 	pendingEndStream map[uint32]frameEntry
+
+	// loopIters counts writeLoop passes (one per wake). Written only by
+	// the writer goroutine; tests read it to check that the writer blocks
+	// instead of spinning, e.g. while a message is parked for credit.
+	loopIters atomic.Uint64
 }
 
 // deferredMessage holds the partial state of a whole-message entry
@@ -479,6 +484,7 @@ func (w *shmFrameWriter) writeLoop() {
 				retryWake = true
 			}
 		}
+		w.loopIters.Add(1)
 
 		w.inlineMu.Lock()
 		// On wuRetryWake (errFrameWriterFull restore left bytes in the
