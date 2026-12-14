@@ -2006,6 +2006,9 @@ func (t *shmClientTransport) onDataFrameReceived(streamID uint32, size uint32) {
 	if size == 0 {
 		return
 	}
+	if o := testFrameObserver.Load(); o != nil && o.dataFrameReceived != nil {
+		o.dataFrameReceived(t.clientToServer, streamID, size)
+	}
 	// Connection-level WU: drip on-receive at wuThreshold, matching
 	// stock HTTP/2's "conn FC decoupled from app reads" design.
 	// connInFlow.onData updates unacked + effectiveWindowSize but

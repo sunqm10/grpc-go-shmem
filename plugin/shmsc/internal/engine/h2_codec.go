@@ -1065,6 +1065,9 @@ func readFrameH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolder) (
 			return FrameHeader{}, nil, err
 		}
 		commitHdr.Commit(h2FrameHeaderSize)
+		if o := testFrameObserver.Load(); o != nil && o.frameReceived != nil {
+			o.frameReceived(rx, h2fh)
+		}
 
 		// Read payload.
 		var payload []byte
@@ -1428,6 +1431,9 @@ func readFrameViewH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolde
 			return FrameHeader{}, nil, err
 		}
 		commitHdr.Commit(h2FrameHeaderSize)
+		if o := testFrameObserver.Load(); o != nil && o.frameReceived != nil {
+			o.frameReceived(rx, h2fh)
+		}
 
 		// Reserve payload — but DON'T commit yet. We want to inspect
 		// the body to decide between ZC and copy paths.
@@ -2077,6 +2083,11 @@ func writeFrameH2(ctx context.Context, tx *ShmRing, fh FrameHeader, payload []by
 		return fmt.Errorf("h2: payload %d exceeds 16MB max frame size for non-DATA frame type %d", len(h2payload), fh.Type)
 	}
 
+	if fh.Type == FrameTypeWindowUpdate && len(h2payload) == 4 {
+		if o := testFrameObserver.Load(); o != nil && o.windowUpdateSent != nil {
+			o.windowUpdateSent(tx, fh.StreamID, binary.BigEndian.Uint32(h2payload))
+		}
+	}
 	return writeH2Single(ctx, tx, h2t, h2f, fh.StreamID, h2payload)
 }
 

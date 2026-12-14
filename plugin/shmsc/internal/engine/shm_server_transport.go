@@ -2015,6 +2015,9 @@ func (t *shmServerTransport) onDataFrameReceived(streamID uint32, size uint32) {
 	if size == 0 {
 		return
 	}
+	if o := testFrameObserver.Load(); o != nil && o.dataFrameReceived != nil {
+		o.dataFrameReceived(t.serverToClient, streamID, size)
+	}
 	// Connection-level: update unacked/effectiveWindowSize via
 	// connInFlow.onData (return value ignored — SHM emits via its
 	// own batched wuThreshold path below) and emit drip-credit on
