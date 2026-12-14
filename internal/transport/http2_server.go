@@ -141,6 +141,28 @@ type http2Server struct {
 	setResetPingStrikes func()
 }
 
+// ServerTransportProvider is an interface that net.Conn implementations can
+// implement to provide their own ServerTransport instead of using HTTP2.
+// This enables custom transports (like shared memory) to integrate seamlessly
+// with gRPC's server-side APIs.
+type ServerTransportProvider interface {
+	GetServerTransport() ServerTransport
+}
+
+// serverConfigApplier is an internal optional hook implemented by
+// ServerTransport types whose flow-control / connection-level parameters
+// can be reconfigured at provider-time from the grpc-level ServerConfig.
+//
+// The ShmServerTransport implements this so grpc.ServerOption values such
+// as grpc.InitialWindowSize, grpc.InitialConnWindowSize and
+// grpc.MaxConcurrentStreams flow into the SHM transport's flow-control
+// state machine without changing the (already-published) constructor
+// signature. The method is invoked from NewServerTransport's provider
+// fast path, before any stream has been accepted on the transport.
+type serverConfigApplier interface {
+	ApplyServerConfig(*ServerConfig)
+}
+
 // NewServerTransport creates a http2 transport with conn and configuration
 // options from config.
 //
@@ -149,6 +171,31 @@ type http2Server struct {
 // underlying conn gets closed before the client preface could be read, it
 // returns a nil transport and a nil error.
 func NewServerTransport(conn net.Conn, config *ServerConfig) (_ ServerTransport, err error) {
+	// Check if the connection provides its own server transport
+	if provider, ok := conn.(ServerTransportProvider); ok {
+		shmDebugf("[DEBUG] NewServerTransport: using ServerTransportProvider from conn type %T", conn)
+		st := provider.GetServerTransport()
+		// If the provider's transport accepts a ServerConfig override (the SHM
+		// transport does — see ShmServerTransport.ApplyServerConfig), apply
+		// it here BEFORE streams start so grpc.InitialWindowSize /
+		// grpc.InitialConnWindowSize / grpc.MaxStreams supplied as
+		// grpc.ServerOption actually take effect on the SHM data plane.
+		//
+		// Previously SHM transports were constructed in Accept() with no
+		// access to ServerConfig, so any grpc-level server option that maps
+		// to flow-control was silently ignored. With a client dialing
+		// grpc.WithInitialWindowSize(65535) but the server still running at
+		// shm-tuned 32 MiB receive window / 8 MiB WU threshold, the small
+		// client window combined with the large server WU emission threshold
+		// led to a permanent deadlock — the receiver accumulated drip credit
+		// far below threshold and never emitted a WINDOW_UPDATE.
+		if applier, ok := st.(serverConfigApplier); ok && config != nil {
+			applier.ApplyServerConfig(config)
+		}
+		return st, nil
+	}
+	shmDebugf("[DEBUG] NewServerTransport: conn type %T does not implement ServerTransportProvider, using HTTP/2", conn)
+
 	var authInfo credentials.AuthInfo
 	rawConn := conn
 	if config.Credentials != nil {
@@ -374,7 +421,7 @@ func NewServerTransport(conn net.Conn, config *ServerConfig) (_ ServerTransport,
 
 // operateHeaders takes action on the decoded headers. Returns an error if fatal
 // error encountered and transport needs to close, otherwise returns nil.
-func (t *http2Server) operateHeaders(ctx context.Context, frame *http2.MetaHeadersFrame, handle func(*ServerStream)) error {
+func (t *http2Server) operateHeaders(ctx context.Context, frame *http2.MetaHeadersFrame, handle func(ServerStreamIface)) error {
 	// Acquire max stream ID lock for entire duration
 	t.maxStreamMu.Lock()
 	defer t.maxStreamMu.Unlock()
@@ -650,7 +697,7 @@ func (t *http2Server) operateHeaders(ctx context.Context, frame *http2.MetaHeade
 // HandleStreams receives incoming streams using the given handler. This is
 // typically run in a separate goroutine.
 // traceCtx attaches trace to ctx and returns the new context.
-func (t *http2Server) HandleStreams(ctx context.Context, handle func(*ServerStream)) {
+func (t *http2Server) HandleStreams(ctx context.Context, handle func(ServerStreamIface)) {
 	defer func() {
 		close(t.readerDone)
 		<-t.loopyWriterDone
@@ -1170,6 +1217,11 @@ func (t *http2Server) writeStatus(s *ServerStream, st *status.Status) error {
 		})
 	}
 	return nil
+}
+
+// writeProto is not supported by HTTP/2 transport; always returns false.
+func (t *http2Server) writeProto(_ *ServerStream, _ any, _ *WriteOptions) (bool, error) {
+	return false, nil
 }
 
 // Write converts the data into HTTP2 data frame and sends it out. Non-nil error

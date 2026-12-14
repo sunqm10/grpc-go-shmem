@@ -437,6 +437,10 @@ func (ht *serverHandlerTransport) writeCustomHeaders(s *ServerStream) {
 	s.hdrMu.Unlock()
 }
 
+func (ht *serverHandlerTransport) writeProto(_ *ServerStream, _ any, _ *WriteOptions) (bool, error) {
+	return false, nil
+}
+
 func (ht *serverHandlerTransport) write(s *ServerStream, hdr []byte, data mem.BufferSlice, _ *WriteOptions) error {
 	// Always take a reference because otherwise there is no guarantee the data will
 	// be available after this function returns. This is what callers to Write
@@ -504,7 +508,7 @@ func (ht *serverHandlerTransport) writeEarlyAbortStatus(st *status.Status) {
 	ht.Close(errors.New("finished writing early abort status"))
 }
 
-func (ht *serverHandlerTransport) HandleStreams(ctx context.Context, startStream func(*ServerStream)) {
+func (ht *serverHandlerTransport) HandleStreams(ctx context.Context, startStream func(ServerStreamIface)) {
 	// With this transport type there will be exactly 1 stream: this HTTP request.
 	var cancel context.CancelFunc
 	if ht.timeoutSet {

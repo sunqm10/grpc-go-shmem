@@ -1554,7 +1554,50 @@ func (ac *addrConn) createTransport(ctx context.Context, addr resolver.Address, 
 	defer cancel()
 	copts.ChannelzParent = ac.channelz
 
-	newTr, err := transport.NewHTTP2Client(connectCtx, ac.cc.ctx, addr, copts, onClose)
+	// RFC A73: Transport selection based on address attributes.
+	// Check if shm transport should be used for this address.
+	var newTr transport.ClientTransport
+	var err error
+
+	// Experimental pluggable transport selection: when the resolved address names
+	// a transport type, it MUST be served by a Builder registered in
+	// experimental/transport/client. Selection is fail-closed -- an unregistered
+	// type is a connection error rather than a silent downgrade to HTTP/2 -- so an
+	// explicit selector can never quietly change the protocol on the wire.
+	if addr.TransportType != "" {
+		d1tr, found, d1err := transport.BuildD1ClientByType(connectCtx, ac.cc.ctx, addr.TransportType, ac.cc.authority, addr, copts, onClose)
+		if !found {
+			return fmt.Errorf("grpc: address %q requests transport type %q, which is not registered with experimental/transport/client", addr.Addr, addr.TransportType)
+		}
+		newTr, err = d1tr, d1err
+	} else if transport.IsShmEnabled(addr) {
+		// Try shm transport first
+		newTr, err = transport.NewShmClient(connectCtx, ac.cc.ctx, addr, copts, onClose)
+		if err != nil {
+			// Use fallback handler to determine next action
+			fallbackAllowed := transport.IsFallbackAllowed(addr)
+
+			if fallbackAllowed {
+				if logger.V(2) {
+					logger.Infof("Shm transport failed for %q (retryable=%v), falling back to HTTP/2: %v",
+						addr, transport.IsShmErrorRetryable(err), err)
+				}
+				// Fall back to HTTP/2
+				newTr, err = transport.NewHTTP2Client(connectCtx, ac.cc.ctx, addr, copts, onClose)
+			} else {
+				// Shm is required but failed - report structured error
+				if logger.V(2) {
+					logger.Infof("Shm transport required but failed for %q (permanent=%v): %v",
+						addr, transport.IsShmErrorPermanent(err), err)
+				}
+				// err remains set, will be returned below
+			}
+		}
+	} else {
+		// Use standard HTTP/2 transport
+		newTr, err = transport.NewHTTP2Client(connectCtx, ac.cc.ctx, addr, copts, onClose)
+	}
+
 	if err != nil {
 		if logger.V(2) {
 			logger.Infof("Creating new client transport to %q: %v", addr, err)

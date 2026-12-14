@@ -434,7 +434,7 @@ func (s) TestClientTransport_StreamCleanupDoesNotThrottleReads(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewStream() failed: %v", err)
 		}
-		streams[i] = stream
+		streams[i] = stream.(*ClientStream)
 	}
 	select {
 	case <-headersRead:
@@ -564,7 +564,7 @@ func (s) TestServerTransport_BDPPingFloodWithoutReading(t *testing.T) {
 	handleStreamsDone := make(chan struct{})
 	go func() {
 		defer close(handleStreamsDone)
-		st.HandleStreams(ctx, func(*ServerStream) {})
+		st.HandleStreams(ctx, func(ServerStreamIface) {})
 	}()
 	defer func() {
 		st.Close(errors.New("test done"))

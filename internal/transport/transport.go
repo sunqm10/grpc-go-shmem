@@ -22,6 +22,7 @@
 package transport
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"fmt"
@@ -218,6 +219,37 @@ func (b *recvBuffer) load() {
 	b.mu.Unlock()
 }
 
+// drainAndFree removes any queued messages and frees their buffers. It does
+// not mutate the buffer error state; callers should invoke this only when the
+// stream is ending and no further reads are expected.
+func (b *recvBuffer) drainAndFree() {
+	b.mu.Lock()
+	backlog := b.backlog
+	b.backlog = nil
+	// Keep the compaction bookkeeping (added upstream in v1.86) consistent
+	// with the now-empty backlog.
+	b.uncompactedSuffixLen = 0
+	b.uncompactedBytes = 0
+	b.mu.Unlock()
+
+	for _, m := range backlog {
+		if m.buffer != nil {
+			m.buffer.Free()
+		}
+	}
+
+	for {
+		select {
+		case m := <-b.c:
+			if m.buffer != nil {
+				m.buffer.Free()
+			}
+		default:
+			return
+		}
+	}
+}
+
 // get returns the channel that receives a recvMsg in the buffer.
 //
 // Upon receipt of a recvMsg, the caller should call load to send another
@@ -412,6 +444,160 @@ type Stream struct {
 	trReader transportReader
 	fc       inFlow
 	wq       writeQuota
+
+	// pendingWU accumulates inbound flow-control credit (in bytes) that
+	// the receiver owes the peer as a WINDOW_UPDATE on this stream.
+	// Atomic so producers (reader pre-credit callbacks AND application
+	// drip-credit reads) can update it without taking a transport-wide
+	// mutex. Used by the SHM transport's lockless WU path; unused (and
+	// remains 0) for the stock TCP/UDS HTTP/2 transports, which keep
+	// pending stream-WU state inside inFlow.pendingUpdate.
+	pendingWU atomic.Uint32
+
+	// pendingWUDirty is the dirty-list membership flag for the SHM
+	// transport's drainPendingWUForWriter restore path. When an
+	// emitWindowUpdateFrame call returns errFrameWriterFull (writer
+	// chan full at WU emit time), the producer Adds the captured
+	// credit back to pendingWU and then CAS-sets pendingWUDirty
+	// 0→1. The single producer that wins the CAS appends this stream
+	// pointer to the transport's wuDirty[] live slice; concurrent
+	// late producers' CAS attempts fail (atomic dedup, single
+	// enqueue per dirty cycle).
+	//
+	// The writer goroutine's drainPendingWUForWriter swaps the
+	// live slice out under wuDirtyMu, then for each entry: clears
+	// pendingWUDirty 1→0 BEFORE Swap'ing pendingWU. The clear-first
+	// ordering is the lost-WU prevention invariant — see
+	// drainPendingWUForWriter for the full proof.
+	//
+	// Unused (and remains false) for the stock TCP/UDS transports.
+	pendingWUDirty atomic.Bool
+
+	// shmDeferred is the inline-allocated state for an in-flight
+	// whole-message DATA emit on the SHM transport. gRPC's stream
+	// contract enforces one SendMsg at a time per stream per
+	// direction, so a single slot per Stream suffices (the
+	// "at-most-one-whole-message-per-stream" invariant).
+	//
+	// `shmFrameWriter.processWholeMessage` populates this slot and
+	// installs `&s.shmDeferred` in `shmFrameWriter.deferred` map.
+	// `shmFrameWriter.tryInlineWrite` reuses `shmDeferred.cur` as
+	// scratch (writer-goroutine-mutually-exclusive via post-lock
+	// `len(w.deferred) > 0` check).
+	//
+	// Embedding by value avoids ~8M sync.Pool/heap allocs/sec at
+	// Jumbo32 1000/4K (~12% of all allocs in profile 2026-05-29).
+	// Cost: ~80 bytes/Stream. Trivial.
+	//
+	// On terminal paths (success, error, ctx-done, stream-done,
+	// transport close), the writer goroutine clears
+	// `shmDeferred.cur.data` and `shmDeferred.cur.lpmHdr` to nil
+	// after `Free()` so the GC can release the underlying mem.Buffer
+	// pointers. The rest of the struct stays allocated for the next
+	// SendMsg's reuse.
+	//
+	// Unused (zero-valued) on TCP/UDS transports.
+	shmDeferred deferredMessage
+
+	// connWaiterElem is retained for binary-compat with stream.go's
+	// general Stream layout (used by other transports if they ever
+	// add similar machinery). The SHM transport's legacy connWaiters
+	// FIFO + sendQuotaMu slow path has been removed in favour of the
+	// async-on-CAS-fail design where the writer goroutine owns FC
+	// reservation + defer + retry; nothing references this field on
+	// the SHM path now, but removing it would touch stream.go and
+	// risk merge churn for no benefit. Reserved for future use.
+	connWaiterElem *list.Element
+
+	// protoInFlight counts the number of ZC proto entries (writeProto's
+	// async fire-and-forget path) currently pending for this stream —
+	// either queued on the writer chan or sitting in
+	// shmFrameWriter.deferredProto. Incremented by the sender BEFORE
+	// enqueueProtoAsync; decremented by the writer goroutine after
+	// processProtoEntry / retryDeferredProto fully resolves an entry
+	// (successful write / refund / silent drop on close).
+	//
+	// Used by writeProto's inline TryLock path to enforce per-stream
+	// message order: if `protoInFlight.Load() > 0` while the sender
+	// holds inlineMu, an async entry for this stream is already in
+	// the pipeline AHEAD of the current write; the sender MUST also
+	// enqueue async (instead of doing an inline CAS + emit) so the
+	// new entry queues behind the existing one. Without this check
+	// the inline path could overtake a chan-pending or deferred
+	// entry on the same stream, violating gRPC's per-stream message
+	// order invariant.
+	//
+	// Reads outside inlineMu (the sender's pre-TryLock advisory
+	// check) are best-effort: a false negative just means we do one
+	// extra inline attempt that might race; a false positive
+	// triggers a redundant async hop. Both are correctness-neutral.
+	// The authoritative check happens under inlineMu after TryLock.
+	//
+	// Unused (remains 0) on the TCP/UDS HTTP/2 transports.
+	protoInFlight atomic.Int32
+
+	// statusSent is the idempotence guard for the SHM server's
+	// writeStatus path. Previously writeStatus called
+	// `swapState(streamDone)` at function entry as both idempotence
+	// guard AND drop-signal-to-writer, which forced the writer's
+	// processProtoEntry to drop any async DATA still in its queue
+	// for this stream (cardinality violation at
+	// BenchmarkGRPCShmUnary/size={64,256,1024,4096} 2026-05-28).
+	//
+	// The trailer-sentinel design (May 2026) decouples the two:
+	//   - statusSent.CompareAndSwap(false, true) guards idempotence
+	//     in writeStatus (cheap, no peer-visible effect).
+	//   - State swap to streamDone happens INSIDE the writer
+	//     goroutine at the moment it actually emits TRAILERS, AFTER
+	//     all in-flight async DATA for this stream has drained
+	//     through deferredProto + the writer's chan.
+	//
+	// Unused (remains false) on TCP/UDS HTTP/2 transports.
+	statusSent atomic.Bool
+
+	// shmDataDropped is a sticky SHM-writer tombstone: set true when the
+	// frame writer DROPS at least one outbound DATA entry for this
+	// stream (a flow-control-deferred entry whose ctx was cancelled, a
+	// stream-local close, or a ring-write error). It means "no further
+	// outbound DATA or successful OK TRAILERS may be emitted for this
+	// stream", WITHOUT claiming the stream-teardown ownership that the
+	// streamDone state carries.
+	//
+	// Rationale: the writer previously overloaded the streamDone STATE
+	// for this purpose (discardDeferredTrailer's unconditional
+	// compareAndSwapState(streamActive, streamDone)). But for a
+	// ClientStream, streamDone ALSO means "a closeStream owns the
+	// teardown and will close s.done"; a writer tombstone that set
+	// streamDone impersonated a closer, so a later closeStream took its
+	// "already streamDone -> wait on <-s.done" branch and deadlocked
+	// (nothing ever closes s.done). A dedicated flag reserves the
+	// streamDone state for real closers.
+	//
+	// Same design principle as statusSent above. Unused (remains false)
+	// on TCP/UDS HTTP/2 transports.
+	shmDataDropped atomic.Bool
+
+	// sendQuota is the per-stream outbound flow-control window (in
+	// bytes) on the SHM transport, replacing the legacy
+	// `ShmClientTransport.streamSendQuota map[uint32]int64` that was
+	// guarded by sendQuotaMu. Atomic so the hot path of
+	// acquireSendQuota / acquireUpToSendQuota can reserve quota via
+	// a CAS loop without taking any transport-wide mutex — pairing
+	// with the connection-level atomic.Int64 connSendQuota on the
+	// transport for a fully lockless quota reservation path.
+	//
+	// Initialized at NewStream time to the transport's initial
+	// stream window; mutated by:
+	//   - sender CAS deduction in acquireSendQuota /
+	//     acquireUpToSendQuota
+	//   - addSendQuota(streamID=K).Add(delta) on inbound
+	//     stream-level WINDOW_UPDATE
+	//   - rollback Add(grant) when a two-resource CAS races and the
+	//     conn-quota CAS fails after the stream-quota CAS succeeded
+	//
+	// Unused (remains 0) on the TCP/UDS HTTP/2 transports, which
+	// keep send-quota state inside loopyWriter / controlBuf.
+	sendQuota atomic.Int64
 }
 
 // readRequester is used to state application's intentions to read data. This
@@ -452,6 +638,15 @@ func (s *Stream) Method() string {
 
 func (s *Stream) write(m recvMsg) {
 	s.buf.put(m)
+}
+
+// drainRecvBuffer frees any queued message buffers to release underlying ring
+// reservations when a stream is being torn down without consuming all data.
+func (s *Stream) drainRecvBuffer() {
+	if s == nil {
+		return
+	}
+	s.buf.drainAndFree()
 }
 
 // ReadMessageHeader reads data into the provided header slice from the stream.
@@ -727,7 +922,7 @@ type ClientTransport interface {
 	GracefulClose()
 
 	// NewStream creates a Stream for an RPC.
-	NewStream(ctx context.Context, callHdr *CallHdr, handler stats.Handler) (*ClientStream, error)
+	NewStream(ctx context.Context, callHdr *CallHdr, handler stats.Handler) (ClientStreamIface, error)
 
 	// Error returns a channel that is closed when some I/O error
 	// happens. Typically the caller should have a goroutine to monitor
@@ -757,7 +952,7 @@ type ClientTransport interface {
 // Write methods for a given Stream will be called serially.
 type ServerTransport interface {
 	// HandleStreams receives incoming streams using the given handler.
-	HandleStreams(context.Context, func(*ServerStream))
+	HandleStreams(context.Context, func(ServerStreamIface))
 
 	// Close tears down the transport. Once it is called, the transport
 	// should not be accessed any more. All the pending streams and their
@@ -776,6 +971,11 @@ type internalServerTransport interface {
 	writeHeader(s *ServerStream, md metadata.MD) error
 	write(s *ServerStream, hdr []byte, data mem.BufferSlice, opts *WriteOptions) error
 	writeStatus(s *ServerStream, st *status.Status) error
+	// writeProto attempts to serialize a proto.Message directly into the
+	// transport's buffer (e.g., ring memory for SHM). Returns (true, err) if
+	// handled; (false, nil) if unsupported and caller should use the standard
+	// encode+write path. This eliminates intermediate allocations and copies.
+	writeProto(s *ServerStream, msg any, opts *WriteOptions) (bool, error)
 	incrMsgRecv()
 	adjustWindow(s *ServerStream, n uint32)
 	updateWindow(s *ServerStream, n uint32)

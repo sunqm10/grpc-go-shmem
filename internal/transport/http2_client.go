@@ -217,6 +217,12 @@ func isTemporary(err error) bool {
 	return true
 }
 
+// ClientTransportProvider is an interface for connections that provide their own ClientTransport.
+// This allows custom transports (like shared memory) to be used with gRPC's standard APIs.
+type ClientTransportProvider interface {
+	GetClientTransport() ClientTransport
+}
+
 // NewHTTP2Client constructs a connected ClientTransport to addr based on HTTP2
 // and starts to receive messages on it. Non-nil error returns if construction
 // fails.
@@ -241,6 +247,25 @@ func NewHTTP2Client(connectCtx, ctx context.Context, addr resolver.Address, opts
 			return nil, connectionErrorf(isTemporary(err), err, "transport: error while dialing: %v", err)
 		}
 		return nil, connectionErrorf(true, err, "transport: Error while dialing: %v", err)
+	}
+
+	// Check if the connection provides its own transport (e.g., shared memory transport)
+	if provider, ok := conn.(ClientTransportProvider); ok {
+		// The ClientTransportProvider escape hatch bypasses the normal
+		// TransportCredentials.ClientHandshake + PerRPCCredentials
+		// RequireTransportSecurity path that follows below. Validate
+		// up front that the configured credentials are compatible with
+		// the alternative transport (today: only the SHM transport
+		// uses this hook). A user that misconfigures TLS / ALTS / other
+		// transport credentials and ALSO opts into SHM-via-ContextDialer
+		// (experimental/shm.WithTransport) would otherwise silently
+		// dial an unauthenticated shared-memory connection.
+		if err := assertShmCompatibleCredentials(opts); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		// Use the custom transport directly instead of wrapping in HTTP2
+		return provider.GetClientTransport(), nil
 	}
 
 	// Any further errors will close the underlying connection
@@ -789,7 +814,7 @@ func (e NewStreamError) Error() string {
 
 // NewStream creates a stream and registers it into the transport as "active"
 // streams.  All non-nil errors returned will be *NewStreamError.
-func (t *http2Client) NewStream(ctx context.Context, callHdr *CallHdr, handler stats.Handler) (*ClientStream, error) {
+func (t *http2Client) NewStream(ctx context.Context, callHdr *CallHdr, handler stats.Handler) (ClientStreamIface, error) {
 	ctx = peer.NewContext(ctx, t.Peer())
 
 	// ServerName field of the resolver returned address takes precedence over
@@ -1136,6 +1161,10 @@ func (t *http2Client) GracefulClose() {
 		return
 	}
 	t.controlBuf.put(&incomingGoAway{})
+}
+
+func (t *http2Client) writeProto(_ *ClientStream, _ any, _ *WriteOptions) (bool, error) {
+	return false, nil
 }
 
 // Write formats the data into HTTP2 data frame(s) and sends it out. The caller

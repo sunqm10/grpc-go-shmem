@@ -1051,6 +1051,31 @@ func (s *Server) newHTTP2Transport(c net.Conn) transport.ServerTransport {
 		BufferPool:            s.opts.bufferPool,
 		StaticWindowSize:      s.opts.staticWindowSize,
 	}
+	// Experimental pluggable transport selection, symmetric to the client-side
+	// selection by resolver.Address.TransportType: when a listener tags accepted
+	// connections with a non-empty transport type, that type MUST be served by a
+	// Builder registered in experimental/transport/server. Selection is
+	// fail-closed -- an unregistered type closes the connection instead of handing
+	// bytes that are not HTTP/2 to the HTTP/2 parser. An empty type means "not
+	// tagged" and falls through to the default transport below.
+	if tn, ok := c.(interface{ TransportType() string }); ok && tn.TransportType() != "" {
+		st, found, err := transport.BuildD1ServerByType(c, tn.TransportType(), config)
+		if !found {
+			s.mu.Lock()
+			s.errorf("connection %q requests transport type %q, which is not registered with experimental/transport/server", c.RemoteAddr(), tn.TransportType())
+			s.mu.Unlock()
+			c.Close()
+			return nil
+		}
+		if err != nil {
+			s.mu.Lock()
+			s.errorf("pluggable transport Build(%q) failed: %v", c.RemoteAddr(), err)
+			s.mu.Unlock()
+			c.Close()
+			return nil
+		}
+		return st
+	}
 	st, err := transport.NewServerTransport(c, config)
 	if err != nil {
 		s.mu.Lock()
@@ -1090,7 +1115,7 @@ func (s *Server) serveStreams(ctx context.Context, st transport.ServerTransport,
 	}()
 
 	streamQuota := newHandlerQuota(s.opts.maxConcurrentStreams)
-	st.HandleStreams(ctx, func(stream *transport.ServerStream) {
+	st.HandleStreams(ctx, func(stream transport.ServerStreamIface) {
 		s.handlersWG.Add(1)
 		streamQuota.acquire()
 		f := func() {
@@ -1292,7 +1317,7 @@ func (s *Server) wrapUnaryHandler(md *MethodDesc) StreamHandler {
 	}
 }
 
-func (s *Server) processRPC(ctx context.Context, stream *transport.ServerStream, info *serviceInfo, sd *StreamDesc, trInfo *traceInfo) (err error) {
+func (s *Server) processRPC(ctx context.Context, stream transport.ServerStreamIface, info *serviceInfo, sd *StreamDesc, trInfo *traceInfo) (err error) {
 	if channelz.IsOn() {
 		s.incrCallsStarted()
 	}
@@ -1519,7 +1544,7 @@ func (s *Server) processRPC(ctx context.Context, stream *transport.ServerStream,
 	return err
 }
 
-func (s *Server) handleMalformedMethodName(stream *transport.ServerStream, ti *traceInfo) {
+func (s *Server) handleMalformedMethodName(stream transport.ServerStreamIface, ti *traceInfo) {
 	if ti != nil {
 		ti.tr.LazyLog(&fmtStringer{"Malformed method name %q", []any{stream.Method()}}, true)
 		ti.tr.SetError()
@@ -1537,7 +1562,7 @@ func (s *Server) handleMalformedMethodName(stream *transport.ServerStream, ti *t
 	}
 }
 
-func (s *Server) handleStream(t transport.ServerTransport, stream *transport.ServerStream) {
+func (s *Server) handleStream(t transport.ServerTransport, stream transport.ServerStreamIface) {
 	ctx := stream.Context()
 	ctx = contextWithServer(ctx, s)
 	if envconfig.LabelServerGoroutines&envconfig.GoroutineLabelServerMethod != 0 {
@@ -1868,6 +1893,16 @@ func SendHeader(ctx context.Context, md metadata.MD) error {
 	return nil
 }
 
+// compressorCapableStream is the minimal stream surface the server-side
+// compressor helpers (SetSendCompressor / ClientSupportedCompressors) need from
+// the stream stored in the handler context. Asserting this narrow interface
+// (rather than the concrete *transport.ServerStream) lets the helpers work for
+// both the built-in transports and a pluggable transport's wrapped stream.
+type compressorCapableStream interface {
+	ClientAdvertisedCompressors() []string
+	SetSendCompress(string) error
+}
+
 // SetSendCompressor sets a compressor for outbound messages from the server.
 // It must not be called after any event that causes headers to be sent
 // (see ServerStream.SetHeader for the complete list). Provided compressor is
@@ -1892,7 +1927,7 @@ func SendHeader(ctx context.Context, md metadata.MD) error {
 // Notice: This function is EXPERIMENTAL and may be changed or removed in a
 // later release.
 func SetSendCompressor(ctx context.Context, name string) error {
-	stream, ok := ServerTransportStreamFromContext(ctx).(*transport.ServerStream)
+	stream, ok := ServerTransportStreamFromContext(ctx).(compressorCapableStream)
 	if !ok || stream == nil {
 		return fmt.Errorf("failed to fetch the stream from the given context")
 	}
@@ -1914,7 +1949,7 @@ func SetSendCompressor(ctx context.Context, name string) error {
 // Notice: This function is EXPERIMENTAL and may be changed or removed in a
 // later release.
 func ClientSupportedCompressors(ctx context.Context) ([]string, error) {
-	stream, ok := ServerTransportStreamFromContext(ctx).(*transport.ServerStream)
+	stream, ok := ServerTransportStreamFromContext(ctx).(compressorCapableStream)
 	if !ok || stream == nil {
 		return nil, fmt.Errorf("failed to fetch the stream from the given context %v", ctx)
 	}

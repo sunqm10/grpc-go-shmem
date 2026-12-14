@@ -337,7 +337,7 @@ func (s) TestHandlerTransport_HandleStreams(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTestTimeout)
 	defer cancel()
 	st.ht.HandleStreams(
-		ctx, func(s *ServerStream) { go handleStream(s) },
+		ctx, func(si ServerStreamIface) { s := si.(*ServerStream); go handleStream(s) },
 	)
 	wantHeader := http.Header{
 		"Date":          nil,
@@ -372,7 +372,7 @@ func handleStreamCloseBodyTest(t *testing.T, statusCode codes.Code, msg string) 
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTestTimeout)
 	defer cancel()
 	st.ht.HandleStreams(
-		ctx, func(s *ServerStream) { go handleStream(s) },
+		ctx, func(si ServerStreamIface) { s := si.(*ServerStream); go handleStream(s) },
 	)
 	wantHeader := http.Header{
 		"Date":         nil,
@@ -423,7 +423,7 @@ func (s) TestHandlerTransport_HandleStreams_Timeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTestTimeout)
 	defer cancel()
 	ht.HandleStreams(
-		ctx, func(s *ServerStream) { go runStream(s) },
+		ctx, func(si ServerStreamIface) { s := si.(*ServerStream); go runStream(s) },
 	)
 	wantHeader := http.Header{
 		"Date":         nil,
@@ -512,7 +512,7 @@ func (s) TestHandlerTransport_HandleStreams_FlowControl(t *testing.T) {
 			t.Errorf("Writing request body failed: %v", err)
 		}
 	}
-	st.ht.HandleStreams(ctx, func(s *ServerStream) { go handleStream(s) })
+	st.ht.HandleStreams(ctx, func(si ServerStreamIface) { go handleStream(si.(*ServerStream)) })
 }
 
 // Tests that HandleStreams returns when the application finishes the RPC
@@ -568,7 +568,7 @@ func (s) TestHandlerTransport_HandleStreams_FlowControl_UnreadData(t *testing.T)
 	handleStreamsDone := make(chan struct{})
 	go func() {
 		defer close(handleStreamsDone)
-		st.ht.HandleStreams(hsCtx, func(s *ServerStream) { go handleStream(s) })
+		st.ht.HandleStreams(hsCtx, func(si ServerStreamIface) { go handleStream(si.(*ServerStream)) })
 	}()
 	select {
 	case <-handleStreamsDone:
@@ -624,7 +624,7 @@ func testHandlerTransportHandleStreams(t *testing.T, handleStream func(st *handl
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTestTimeout)
 	t.Cleanup(cancel)
 	st.ht.HandleStreams(
-		ctx, func(s *ServerStream) { go handleStream(st, s) },
+		ctx, func(si ServerStreamIface) { s := si.(*ServerStream); go handleStream(st, s) },
 	)
 }
 
@@ -659,7 +659,7 @@ func (s) TestHandlerTransport_HandleStreams_ErrDetails(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTestTimeout)
 	defer cancel()
 	hst.ht.HandleStreams(
-		ctx, func(s *ServerStream) { go handleStream(s) },
+		ctx, func(si ServerStreamIface) { s := si.(*ServerStream); go handleStream(s) },
 	)
 	wantHeader := http.Header{
 		"Date":         nil,
@@ -717,7 +717,7 @@ func (s) TestHandlerTransport_HandleStreams_StatsHandlers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTestTimeout)
 	defer cancel()
 	hst.ht.HandleStreams(
-		ctx, func(s *ServerStream) { go handleStream(s) },
+		ctx, func(si ServerStreamIface) { s := si.(*ServerStream); go handleStream(s) },
 	)
 	wantHeader := http.Header{
 		"Date":         nil,
