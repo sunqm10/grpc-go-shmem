@@ -26,9 +26,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var procGetProcessHandleCount = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount")
-
 // processHandleCount returns the number of open handles of this process, or -1.
+// procGetProcessHandleCount is declared in handles_windows_test.go.
 func processHandleCount() int {
 	var n uint32
 	r, _, _ := procGetProcessHandleCount.Call(uintptr(windows.CurrentProcess()), uintptr(unsafe.Pointer(&n)))
