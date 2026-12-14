@@ -35,8 +35,12 @@ import (
 // the single entry point the self-contained plugin's client Builder calls, so
 // the unexported engine transport type never has to be named outside this
 // package.
-func DialClient(connectCtx context.Context, addr string, opts client.BuildOptions) (client.ClientTransport, error) {
+func DialClient(connectCtx context.Context, addr string, singleStream bool, opts client.BuildOptions) (client.ClientTransport, error) {
 	dopts := DefaultDialOptions()
+	// Single-stream mode is carried in CONNECT (flags bit 0: MaxStreams 1).
+	// It is requested per address by the application (shmsc.WithSingleStream),
+	// never inferred.
+	dopts.SingleStreamMode = singleStream
 	if dl, ok := connectCtx.Deadline(); ok {
 		if d := time.Until(dl); d > 0 {
 			dopts.ConnectTimeout = d

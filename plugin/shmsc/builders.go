@@ -20,6 +20,7 @@ package shmsc
 
 import (
 	"context"
+	"fmt"
 	"net"
 
 	transportclient "google.golang.org/grpc/experimental/transport/client"
@@ -34,7 +35,30 @@ import (
 type clientBuilder struct{}
 
 func (clientBuilder) Build(connectCtx, _ context.Context, addr resolver.Address, opts transportclient.BuildOptions) (transportclient.ClientTransport, error) {
-	return engine.DialClient(connectCtx, addr.Addr, opts)
+	return engine.DialClient(connectCtx, addr.Addr, isSingleStream(addr), opts)
+}
+
+// singleStreamKey is the resolver.Address attribute key for single-stream mode.
+type singleStreamKey struct{}
+
+// WithSingleStream returns a copy of addr that asks the shmsc transport to open
+// its connection in single-stream mode: the CONNECT request sets bit 0 of its
+// flags, declaring that the connection carries at most one stream at a time
+// (MaxStreams 1), and both peers take the inline write paths that assumption
+// allows.
+//
+// Single-stream mode is only correct when the application never has more than
+// one RPC in flight on the connection, e.g. one ClientConn per worker issuing
+// calls one at a time. Use it per address from a resolver (or a manual
+// resolver); the default is multiplexed mode.
+func WithSingleStream(addr resolver.Address) resolver.Address {
+	addr.Attributes = addr.Attributes.WithValue(singleStreamKey{}, true)
+	return addr
+}
+
+func isSingleStream(addr resolver.Address) bool {
+	v, _ := addr.Attributes.Value(singleStreamKey{}).(bool)
+	return v
 }
 
 // serverBuilder is the D1 server transport Builder. It adopts the server
@@ -71,7 +95,35 @@ func NewListener(inner net.Listener) *Listener {
 // it so grpc-go's server dispatch routes accepted connections to this plugin's
 // server Builder. Pass the result to grpc.Server.Serve.
 func Listen(name string) (net.Listener, error) {
-	lis, err := engine.NewShmListener(&engine.ShmAddr{Name: name}, engine.DefaultSegmentSize, engine.DefaultRingASize, engine.DefaultRingBSize)
+	return ListenWithOptions(name, ListenOptions{})
+}
+
+// ListenOptions configures ListenWithOptions. The zero value selects the
+// defaults, so ListenWithOptions(name, ListenOptions{}) is Listen(name).
+type ListenOptions struct {
+	// RingSize is the capacity in bytes of each of the two rings
+	// (client-to-server and server-to-client) of every connection this
+	// listener accepts. It must be a power of two of at least 4096. Zero
+	// selects the default, 64 MiB.
+	//
+	// The data segment of each connection holds both rings, so its size is
+	// about 2 x RingSize; with the default that is 128 MiB per connection.
+	// Servers that expect many concurrent connections should choose a smaller
+	// ring. Messages larger than the ring are still carried (they are written
+	// in chunks), but a smaller ring bounds how much can be in flight.
+	RingSize uint64
+}
+
+// ListenWithOptions is Listen with explicit options.
+func ListenWithOptions(name string, opts ListenOptions) (net.Listener, error) {
+	ring := opts.RingSize
+	if ring == 0 {
+		ring = engine.DefaultRingASize
+	}
+	if ring < engine.MinRingCapacity || !engine.IsPowerOfTwo(ring) {
+		return nil, fmt.Errorf("shmsc: RingSize %d must be a power of two of at least %d", ring, engine.MinRingCapacity)
+	}
+	lis, err := engine.NewShmListener(&engine.ShmAddr{Name: name}, 2*ring, ring, ring)
 	if err != nil {
 		return nil, err
 	}

@@ -121,7 +121,7 @@ func TestApplyPerRPCCreds(t *testing.T) {
 }
 
 func TestDialClientRejectsRealTransportCredentials(t *testing.T) {
-	_, err := DialClient(context.Background(), "unused", client.BuildOptions{
+	_, err := DialClient(context.Background(), "unused", false, client.BuildOptions{
 		TransportCredentials: fakeTC{proto: "tls"},
 	})
 	if err == nil || !strings.Contains(err.Error(), "transport security") {
@@ -133,7 +133,7 @@ func TestDialClientAcceptsInsecureCredentials(t *testing.T) {
 	// An insecure credential must NOT be rejected by the security gate. It will
 	// fail later in DialShm (no server segment named "unused"), which is fine —
 	// we only assert the error is NOT the security rejection.
-	_, err := DialClient(context.Background(), "unused_no_server", client.BuildOptions{
+	_, err := DialClient(context.Background(), "unused_no_server", false, client.BuildOptions{
 		TransportCredentials: fakeTC{proto: "insecure"},
 	})
 	if err != nil && strings.Contains(err.Error(), "transport security") {
