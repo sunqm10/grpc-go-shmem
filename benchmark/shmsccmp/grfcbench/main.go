@@ -16,28 +16,23 @@
  *
  */
 
-// Command grfcbench produces the cross-process benchmark data for gRFC G3
-// (shared-memory transport).
+// Command grfcbench produces the Go data for gRFC G3 (shared-memory
+// transport), with the same matrix, arms, presets and results format as the
+// .NET implementation's benchmarks, so the two can be compared cell by
+// cell. See README.md next to this file and ../run_g3_matrix.sh.
 //
-// It exists because the in-process suite in the parent directory cannot
-// answer the question the gRFC actually asks. Those benchmarks run client
-// and server in one process, which flatters shared memory: the "transport"
-// is a memory copy between two goroutines that already share an address
-// space, and no real deployment looks like that. This command puts the
-// client and the server in separate OS processes for every measurement.
+// Roles (-role):
 //
-// Three roles, selected with -role:
-//
-//	matrix  (default) drives the full contract matrix, spawning one `cell`
-//	        process per repetition and writing results.json.
-//	cell    measures one repetition of one matrix cell, spawning its own
-//	        `server` child, and prints a JSON result on stdout.
-//	server  serves RPCs; speaks a line protocol with its parent.
-//
-// Typical use:
-//
-//	go build -o grfcbench ./grfcbench
-//	./grfcbench -arm=fair -out=results_fair.json
+//	block      measure one block: one arm, concurrency model, workload and
+//	           payload, every concurrency level, SHM and UDS repetitions
+//	           interleaved back to back; append to <out>l and rewrite <out>.
+//	           -suite=grfcbench (cross-process, the default) or official
+//	           (stock benchmain).
+//	cell       one repetition of one transport of one cell (spawns server).
+//	server     the server process of a cell.
+//	check      consistency check of a default/equal pair.
+//	remeasure  start a new generation for cells; rerun their blocks after.
+//	settings   print the SHM transport's settings in this process.
 package main
 
 import (
@@ -47,161 +42,138 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"runtime"
 	"strconv"
 	"strings"
-	"time"
 )
 
 func main() {
 	var (
-		role     = flag.String("role", "matrix", "matrix | cell | server | aggregate | import-benchmain")
-		inGlob   = flag.String("in", "", "glob of benchmain -resultFile outputs (import-benchmain role)")
-		trans    = flag.String("transport", "shm", "shm | uds | tcp")
-		impl     = flag.String("impl", implMono, "mono | plugin (SHM only)")
-		arm      = flag.String("arm", "fair", "fair | tuned")
-		workload = flag.String("workload", "unary", "unary | streaming")
-		payload  = flag.Int("payload", 1024, "payload size in bytes")
-		conc     = flag.Int("concurrency", 1, "outstanding operations")
-		warmup   = flag.Float64("warmup", 5, "warm-up seconds")
-		duration = flag.Float64("duration", 30, "measured seconds")
-		reps     = flag.Int("reps", 3, "repetitions per cell")
-		name     = flag.String("name", "", "rendezvous name (server/cell roles)")
-		out      = flag.String("out", "results.json", "results.json path (matrix role)")
-		raw      = flag.String("raw", "", "JSONL log path; enables resume (matrix role)")
-		only     = flag.String("only", "", "comma-separated transports to run, e.g. shm,uds")
-		cpuName  = flag.String("cpu", "", "CPU model string for the report header")
-		hostNote = flag.String("host-note", "", "free-text qualifier recorded in results.json")
-		payloadL = flag.String("payloads", "", "override the contract payload sweep (comma-separated bytes)")
-		concL    = flag.String("concurrency-list", "", "override the contract concurrency sweep")
-		workL    = flag.String("workloads", "", "override the contract workload list")
+		role      = flag.String("role", "", "block | cell | server | check | remeasure | settings")
+		suite     = flag.String("suite", "grfcbench", "grfcbench | official")
+		trans     = flag.String("transport", transportSHM, "shm | uds")
+		impl      = flag.String("impl", implPlugin, "plugin (headline) | mono (reference)")
+		arm       = flag.String("arm", armDefault, "default | equal")
+		model     = flag.String("model", modelMultiplexed, "multiplexed | clients")
+		workload  = flag.String("workload", "unary", "unary | streaming")
+		payload   = flag.Int("payload", 1024, "payload bytes")
+		conc      = flag.Int("concurrency", 1, "concurrency (cell/server)")
+		concList  = flag.String("concurrency-list", "1,10,100,1000", "concurrency levels of a block")
+		warmup    = flag.Float64("warmup", 5, "warm-up seconds")
+		duration  = flag.Float64("duration", 30, "measured seconds")
+		reps      = flag.Int("reps", 3, "repetitions")
+		name      = flag.String("name", "", "rendezvous name (cell/server)")
+		profile   = flag.String("shm-profile", "default", "SHM preset from shm_profiles.json")
+		out       = flag.String("out", "", "results.json path (block/remeasure)")
+		hostNote  = flag.String("host-note", "", "free-text host qualifier recorded in results")
+		official  = flag.String("official", "", "benchmain (benchmark/benchmain/shmsc) binary for -suite=official")
+		defFile   = flag.String("default", "", "default-arm results.json (check)")
+		eqFile    = flag.String("equal", "", "equal-arm results.json (check)")
+		tolerance = flag.Float64("tolerance", 0.2, "allowed relative difference (check)")
+		cells     = flag.String("cells", "", "comma-separated cells, e.g. unary/1024B/c1/clients (remeasure)")
+		reason    = flag.String("reason", "", "why the cells are re-measured (remeasure)")
+		field     = flag.String("field", "", "preset field: env | concurrency | payloads | os | in_profile (preset)")
 	)
 	flag.Parse()
 
-	cfg := cellConfig{
-		Transport:   *trans,
-		Impl:        *impl,
-		Arm:         *arm,
-		Workload:    *workload,
-		Payload:     *payload,
-		Concurrency: *conc,
-		WarmupS:     *warmup,
-		DurationS:   *duration,
-		Name:        *name,
-	}
+	c := cellConfig{Transport: *trans, Impl: *impl, Arm: *arm, Model: *model, Workload: *workload, Payload: *payload,
+		Concurrency: *conc, WarmupS: *warmup, DurationS: *duration, Name: *name, Preset: *profile}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 
 	switch *role {
 	case "server":
-		if err := runServer(cfg); err != nil {
+		if err := runServer(c); err != nil {
 			fmt.Fprintf(os.Stderr, "server: %v\n", err)
 			os.Exit(1)
 		}
-
 	case "cell":
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		res, err := runCell(ctx, cfg)
+		res, err := runCell(ctx, c)
 		if err != nil {
-			// Report the failure as structured data so the matrix driver
-			// can record which cells did not produce numbers and why,
-			// rather than silently dropping them.
 			res = cellResult{Err: err.Error()}
 		}
-		enc := json.NewEncoder(os.Stdout)
-		if err := enc.Encode(res); err != nil {
-			os.Exit(1)
+		json.NewEncoder(os.Stdout).Encode(res)
+	case "block":
+		var levels []int
+		for _, s := range strings.Split(*concList, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(s))
+			if err != nil {
+				fail("bad -concurrency-list: %v", err)
+			}
+			levels = append(levels, n)
 		}
-		if res.Err != "" {
-			os.Exit(2)
+		if *out == "" {
+			fail("-out is required")
 		}
-
-	case "matrix":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-		defer stop()
-		m := matrixOpts{
-			Arm:         *arm,
-			Impl:        *impl,
-			WarmupS:     *warmup,
-			DurationS:   *duration,
-			Reps:        *reps,
-			Out:         *out,
-			Raw:         *raw,
-			Only:        *only,
-			CPU:         *cpuName,
-			HostNote:    *hostNote,
-			StartedAt:   time.Now(),
-			GoVersion:   runtime.Version(),
-			GOOS:        runtime.GOOS,
-			GOARCH:      runtime.GOARCH,
-			NumCPUValue: runtime.NumCPU(),
-			Payloads:    parseInts(*payloadL),
-			Concurrency: parseInts(*concL),
-			Workloads:   parseStrings(*workL),
-		}
-		if err := runMatrix(ctx, m); err != nil {
-			fmt.Fprintf(os.Stderr, "matrix: %v\n", err)
-			os.Exit(1)
-		}
-
-	case "import-benchmain":
-		// Convert stock benchmark/benchmain gob result files into the
-		// contract results.json shape. See benchmain_import.go for what
-		// is and is not comparable with this suite's own numbers.
-		if err := importBenchmain(*inGlob, *out, *hostNote, *cpuName); err != nil {
-			fmt.Fprintf(os.Stderr, "import-benchmain: %v\n", err)
-			os.Exit(1)
-		}
-
-	case "aggregate":
-		// Rebuild results.json from an existing JSONL log without running
-		// any measurement. results.json is always a pure function of the
-		// log, so a partial or interrupted sweep can still be reported on,
-		// and the aggregation can be changed without re-measuring.
-		m := matrixOpts{
-			Arm: *arm, Impl: *impl,
-			WarmupS: *warmup, DurationS: *duration, Reps: *reps,
-			Out: *out, CPU: *cpuName, HostNote: *hostNote,
-			GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
-			NumCPUValue: runtime.NumCPU(),
-		}
-		rawPath := *raw
-		if rawPath == "" {
-			rawPath = strings.TrimSuffix(*out, ".json") + ".jsonl"
-		}
-		if err := writeDocument(m, rawPath); err != nil {
-			fmt.Fprintf(os.Stderr, "aggregate: %v\n", err)
-			os.Exit(1)
-		}
-
-	default:
-		fmt.Fprintf(os.Stderr, "unknown -role %q\n", *role)
-		os.Exit(2)
-	}
-}
-
-func parseInts(s string) []int {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	var out []int
-	for _, part := range strings.Split(s, ",") {
-		n, err := strconv.Atoi(strings.TrimSpace(part))
+		err := runBlock(ctx, blockOpts{Suite: *suite, Arm: *arm, Model: *model, Workload: *workload, Payload: *payload,
+			Concurrency: levels, Reps: *reps, WarmupS: *warmup, DurationS: *duration, Preset: *profile, Impl: *impl,
+			Out: *out, HostNote: *hostNote, Official: *official})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "bad integer %q: %v\n", part, err)
+			fmt.Fprintf(os.Stderr, "block: %v\n", err)
+			if strings.HasPrefix(err.Error(), "STOP") {
+				os.Exit(4)
+			}
+			os.Exit(1)
+		}
+	case "check":
+		flagged, err := runCheck(*defFile, *eqFile, *tolerance)
+		if err != nil {
+			fmt.Println(err)
 			os.Exit(2)
 		}
-		out = append(out, n)
+		if flagged > 0 {
+			os.Exit(1)
+		}
+	case "remeasure":
+		if *out == "" || *cells == "" {
+			fail("-out and -cells are required")
+		}
+		if err := remeasure(*out, strings.Split(*cells, ","), *reason); err != nil {
+			fail("%v", err)
+		}
+	case "settings":
+		b, _ := json.MarshalIndent(shmSettings(), "", "  ")
+		fmt.Println(string(b))
+	case "preset":
+		// For run_g3_matrix.sh: print one field of a preset as shell words.
+		p, err := presetByName(*profile)
+		if err != nil {
+			fail("%v", err)
+		}
+		ints := func(xs []int) string {
+			var s []string
+			for _, x := range xs {
+				s = append(s, strconv.Itoa(x))
+			}
+			return strings.Join(s, " ")
+		}
+		switch *field {
+		case "env":
+			var kv []string
+			for k, v := range p.Env {
+				kv = append(kv, k+"="+v)
+			}
+			fmt.Println(strings.Join(kv, " "))
+		case "concurrency":
+			fmt.Println(ints(p.Concurrency))
+		case "payloads":
+			fmt.Println(ints(p.Payloads))
+		case "os":
+			fmt.Println(strings.Join(p.OS, " "))
+		case "in_profile":
+			if p.InSHMH2Profile {
+				fmt.Println("yes")
+			} else {
+				fmt.Println("no")
+			}
+		default:
+			fail("unknown -field %q", *field)
+		}
+	default:
+		fail("unknown -role %q", *role)
 	}
-	return out
 }
 
-func parseStrings(s string) []string {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	var out []string
-	for _, part := range strings.Split(s, ",") {
-		out = append(out, strings.TrimSpace(part))
-	}
-	return out
+func fail(f string, a ...any) {
+	fmt.Fprintf(os.Stderr, f+"\n", a...)
+	os.Exit(2)
 }

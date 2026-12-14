@@ -62,7 +62,9 @@ func implDirty() bool {
 // dirtyPaths returns the repo-relative paths git reports as modified,
 // added or untracked.
 func dirtyPaths() []string {
-	out, err := exec.Command("git", "status", "--porcelain").Output()
+	// Untracked files (run output, logs) do not make a tree dirty; any
+	// modified or staged tracked file does.
+	out, err := exec.Command("git", "status", "--porcelain", "--untracked-files=no").Output()
 	if err != nil {
 		return nil
 	}

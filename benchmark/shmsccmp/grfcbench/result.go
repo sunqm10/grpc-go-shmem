@@ -42,18 +42,18 @@ type document struct {
 	ProcessModel string `json:"process_model"`
 	StartedUTC   string `json:"started_utc"`
 
-	ConcurrencyModels                  map[string]string `json:"concurrency_models"`
-	ClientsRingBytesAtHighConcurrency  int               `json:"clients_ring_bytes_at_high_concurrency"`
-	HighConcurrencyRule                string            `json:"high_concurrency_rule"`
-	MaxMessageBytes                    int               `json:"max_message_bytes"`
-	Spin                               map[string]any    `json:"spin"`
-	SystemCPUMethod                    string            `json:"system_cpu_method"`
-	SHMProfile                         map[string]any    `json:"shm_profile"`
+	ConcurrencyModels                 map[string]string `json:"concurrency_models"`
+	ClientsRingBytesAtHighConcurrency int               `json:"clients_ring_bytes_at_high_concurrency"`
+	HighConcurrencyRule               string            `json:"high_concurrency_rule"`
+	MaxMessageBytes                   int               `json:"max_message_bytes"`
+	Spin                              map[string]any    `json:"spin"`
+	SystemCPUMethod                   string            `json:"system_cpu_method"`
+	SHMProfile                        map[string]any    `json:"shm_profile"`
 
-	Runs             []run         `json:"runs"`
-	Complete         bool          `json:"complete"`
-	BlocksStartedUTC []string      `json:"blocks_started_utc"`
-	Skipped          []string      `json:"skipped"`
+	Runs             []run           `json:"runs"`
+	Complete         bool            `json:"complete"`
+	BlocksStartedUTC []string        `json:"blocks_started_utc"`
+	Skipped          []string        `json:"skipped"`
 	Remeasured       []remeasureNote `json:"remeasured"`
 
 	// Go additions.
@@ -69,13 +69,6 @@ type remeasureNote struct {
 	UTC    string   `json:"utc"`
 	Cells  []string `json:"cells"`
 	Reason string   `json:"reason"`
-}
-
-type latencyStats struct {
-	P50  float64 `json:"p50"`
-	P90  float64 `json:"p90"`
-	P99  float64 `json:"p99"`
-	Mean float64 `json:"mean"`
 }
 
 type connectStats struct {
@@ -120,10 +113,10 @@ type run struct {
 	Connect           connectStats   `json:"connect"`
 
 	// Go additions.
-	SHMImpl          string         `json:"shm_impl,omitempty"`
-	Ops              int64          `json:"ops"`
-	Wake             map[string]any `json:"wake,omitempty"`
-	RepetitionsDetail []repSummary  `json:"repetitions_detail"`
+	SHMImpl           string         `json:"shm_impl,omitempty"`
+	Ops               int64          `json:"ops"`
+	Wake              map[string]any `json:"wake,omitempty"`
+	RepetitionsDetail []repSummary   `json:"repetitions_detail"`
 }
 
 // repSummary keeps each repetition's headline numbers next to the median.

@@ -44,8 +44,8 @@ import (
 
 type ckKey struct {
 	workload, transport string
-	payload, conc      int
-	model              string
+	payload, conc       int
+	model               string
 }
 
 func (k ckKey) String() string {

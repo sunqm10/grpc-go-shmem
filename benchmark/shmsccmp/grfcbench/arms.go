@@ -69,10 +69,10 @@ const (
 
 // SHM/H2-1 profile values (gRFC G3, "Connection preface and profile").
 const (
-	profileStreamWindow = 32 << 20
-	profileConnWindow   = 1<<31 - 1
-	profileMaxFrame     = 1<<24 - 1
-	profileHPACKTable   = 4096
+	profileStreamWindow   = 32 << 20
+	profileConnWindow     = 1<<31 - 1
+	profileMaxFrame       = 1<<24 - 1
+	profileHPACKTable     = 4096
 	profileStreamsPerConn = 100
 )
 

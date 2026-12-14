@@ -401,12 +401,12 @@ func runCell(ctx context.Context, c cellConfig) (cellResult, error) {
 		res.StreamWindowBytes = s.StreamWindow
 		res.MaxFrameBytes = s.MaxFrame
 		res.Wake = map[string]any{
-			"configured":                 s.WakeMechanism,
-			"spin_iterations":            s.SpinIterations,
-			"client_eventfd_wake_calls":  cw1 - cw0,
-			"client_eventfd_wait_calls":  cwt1 - cwt0,
-			"server_eventfd_wake_calls":  st1.wake - st0.wake,
-			"server_eventfd_wait_calls":  st1.wait - st0.wait,
+			"configured":                s.WakeMechanism,
+			"spin_iterations":           s.SpinIterations,
+			"client_eventfd_wake_calls": cw1 - cw0,
+			"client_eventfd_wait_calls": cwt1 - cwt0,
+			"server_eventfd_wake_calls": st1.wake - st0.wake,
+			"server_eventfd_wait_calls": st1.wait - st0.wait,
 		}
 		if s.WakeMechanism == "eventfd" {
 			if cw1-cw0+cwt1-cwt0+st1.wake-st0.wake+st1.wait-st0.wait == 0 {

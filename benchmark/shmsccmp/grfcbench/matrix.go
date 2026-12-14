@@ -67,27 +67,27 @@ type blockOpts struct {
 // "remeasure" supersedes earlier repetitions of the listed cells; "leak" a
 // segment file found after a block.
 type logLine struct {
-	Kind       string     `json:"kind"`
-	At         string     `json:"utc"`
-	Key        string     `json:"key,omitempty"`
-	Transport  string     `json:"transport,omitempty"`
-	Impl       string     `json:"shm_impl,omitempty"`
-	Arm        string     `json:"arm,omitempty"`
-	Model      string     `json:"concurrency_model,omitempty"`
-	Workload   string     `json:"workload,omitempty"`
-	Payload    int        `json:"payload_bytes,omitempty"`
-	Conc       int        `json:"concurrency,omitempty"`
-	Rep        int        `json:"rep,omitempty"`
-	Gen        int        `json:"gen,omitempty"`
-	Block      int        `json:"block,omitempty"`
-	WarmupS    float64    `json:"warmup_s,omitempty"`
-	DurationS  float64    `json:"duration_s,omitempty"`
-	Result     *cellResult `json:"result,omitempty"`
-	Text       string     `json:"text,omitempty"`
-	Cells      []string   `json:"cells,omitempty"`
-	Toolchain  string     `json:"toolchain,omitempty"`
-	Commit     string     `json:"commit,omitempty"`
-	Preset     string     `json:"shm_profile,omitempty"`
+	Kind      string      `json:"kind"`
+	At        string      `json:"utc"`
+	Key       string      `json:"key,omitempty"`
+	Transport string      `json:"transport,omitempty"`
+	Impl      string      `json:"shm_impl,omitempty"`
+	Arm       string      `json:"arm,omitempty"`
+	Model     string      `json:"concurrency_model,omitempty"`
+	Workload  string      `json:"workload,omitempty"`
+	Payload   int         `json:"payload_bytes,omitempty"`
+	Conc      int         `json:"concurrency,omitempty"`
+	Rep       int         `json:"rep,omitempty"`
+	Gen       int         `json:"gen,omitempty"`
+	Block     int         `json:"block,omitempty"`
+	WarmupS   float64     `json:"warmup_s,omitempty"`
+	DurationS float64     `json:"duration_s,omitempty"`
+	Result    *cellResult `json:"result,omitempty"`
+	Text      string      `json:"text,omitempty"`
+	Cells     []string    `json:"cells,omitempty"`
+	Toolchain string      `json:"toolchain,omitempty"`
+	Commit    string      `json:"commit,omitempty"`
+	Preset    string      `json:"shm_profile,omitempty"`
 }
 
 // cellKey names a cell like the .NET files: transport/workload/sizeB/cN/model.

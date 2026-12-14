@@ -61,7 +61,10 @@ type h2Direction struct {
 	prefaceLeft  int
 	settings     []map[uint16]uint32 // non-ACK SETTINGS frames, in order
 	connWUs      []uint32            // WINDOW_UPDATE increments on stream 0
-	pings        int                 // non-ACK PINGs (grpc-go's BDP probes)
+	initialGrant uint32              // stream-0 increments sent before the peer sent any DATA
+	dataFrames   int
+	other        *h2Direction // the opposite direction
+	pings        int          // non-ACK PINGs (grpc-go's BDP probes)
 	maxDataFrame int
 	frames       int
 }
@@ -84,6 +87,7 @@ func (d *h2Direction) feed(p []byte) {
 		d.frames++
 		switch typ {
 		case h2FrameData:
+			d.dataFrames++
 			d.maxDataFrame = max(d.maxDataFrame, length)
 		case h2FrameSettings:
 			if flags&0x1 == 0 {
@@ -99,21 +103,38 @@ func (d *h2Direction) feed(p []byte) {
 			}
 		case h2FrameWindowUpdate:
 			if stream == 0 && len(payload) >= 4 {
-				d.connWUs = append(d.connWUs, binary.BigEndian.Uint32(payload)&0x7fffffff)
+				inc := binary.BigEndian.Uint32(payload) & 0x7fffffff
+				d.connWUs = append(d.connWUs, inc)
+				// A grant made before any DATA arrived enlarges the initial
+				// connection window; later ones replenish consumed credit.
+				if d.other == nil || d.other.dataFrames == 0 {
+					d.initialGrant += inc
+				}
 			}
 		}
 		d.buf = d.buf[9+length:]
 	}
 }
 
-// setting returns the first advertised value of id, or def.
+// setting returns the value of id in the peer's FIRST SETTINGS frame (the
+// initial value), or def if that frame did not carry it.
 func (d *h2Direction) setting(id uint16, def uint32) (uint32, bool) {
-	for _, s := range d.settings {
-		if v, ok := s[id]; ok {
+	if len(d.settings) > 0 {
+		if v, ok := d.settings[0][id]; ok {
 			return v, true
 		}
 	}
 	return def, false
+}
+
+// lastSetting returns the most recent advertised value of id, or def.
+func (d *h2Direction) lastSetting(id uint16, def uint32) uint32 {
+	for i := len(d.settings) - 1; i >= 0; i-- {
+		if v, ok := d.settings[i][id]; ok {
+			return v
+		}
+	}
+	return def
 }
 
 // laterSettingChanges counts SETTINGS frames after the first that change
@@ -138,7 +159,9 @@ type tapConn struct {
 }
 
 func newTapConn(c net.Conn) *tapConn {
-	return &tapConn{Conn: c, c2s: h2Direction{prefaceLeft: len(clientPreface)}}
+	t := &tapConn{Conn: c, c2s: h2Direction{prefaceLeft: len(clientPreface)}}
+	t.c2s.other, t.s2c.other = &t.s2c, &t.c2s
+	return t
 }
 
 func (t *tapConn) Write(p []byte) (int, error) {
@@ -188,10 +211,7 @@ func (t *tapConn) h2Readback(dynamicConfigured bool) map[string]any {
 	dir := func(receiver, sender *h2Direction) map[string]any {
 		sw, swSet := receiver.setting(h2SettingInitialWindowSize, h2DefaultWindow)
 		mf, mfSet := receiver.setting(h2SettingMaxFrameSize, h2DefaultMaxFrame)
-		conn := uint32(h2DefaultWindow)
-		if len(receiver.connWUs) > 0 {
-			conn += receiver.connWUs[0]
-		}
+		conn := uint32(h2DefaultWindow) + receiver.initialGrant
 		return map[string]any{
 			"stream_window":              sw,
 			"stream_window_advertised":   swSet,
@@ -201,6 +221,7 @@ func (t *tapConn) h2Readback(dynamicConfigured bool) map[string]any {
 			"largest_data_frame_sent":    sender.maxDataFrame,
 			"bdp_pings_sent_by_receiver": receiver.pings,
 			"window_resizes_by_receiver": receiver.laterSettingChanges(),
+			"stream_window_grows_to":     receiver.lastSetting(h2SettingInitialWindowSize, sw),
 		}
 	}
 	c2s := dir(&t.s2c, &t.c2s)
