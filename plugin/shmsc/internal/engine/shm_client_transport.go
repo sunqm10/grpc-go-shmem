@@ -404,6 +404,17 @@ func (t *shmClientTransport) sendConnWindowUpdate(delta uint32, force bool) {
 	t.emitWindowUpdateFrame(0, v, nil)
 }
 
+// flushPendingConnWU emits any connection-level credit still batched in
+// pendingConnWU, regardless of the wuThreshold.
+func (t *shmClientTransport) flushPendingConnWU() {
+	if t.closed.Load() {
+		return
+	}
+	if v := t.pendingConnWU.Swap(0); v > 0 {
+		t.emitWindowUpdateFrame(0, v, nil)
+	}
+}
+
 // sendStreamWindowUpdate is the lockless emission path for stream-
 // level WINDOW_UPDATE. The pending accumulator (s.pendingWU) lives
 // on the Stream itself, eliminating the per-emission map lookup and
@@ -1181,10 +1192,14 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 
 			// Send BDP ping if BDP estimator requests it
 			if sendBDPPing {
-				// Send window update before BDP ping to avoid excessive ping detection
-				if wu := t.connInFlow.reset(); wu > 0 {
-					t.sendWindowUpdate(0, wu)
-				}
+				// Send window update before BDP ping to avoid excessive ping
+				// detection. Flush the drip accumulator, NOT connInFlow's
+				// unacked count: every DATA byte was already credited to
+				// pendingConnWU by onDataFrameReceived, so re-sending unacked
+				// would credit those bytes twice and lift the peer's
+				// connection window past 2^31-1 (RFC 7540 §6.9.1).
+				t.connInFlow.reset()
+				t.flushPendingConnWU()
 				t.sendBDPPing()
 			}
 

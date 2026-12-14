@@ -340,6 +340,17 @@ func (t *ShmServerTransport) sendConnWindowUpdate(delta uint32, force bool) {
 	t.emitWindowUpdateFrame(0, v, nil)
 }
 
+// flushPendingConnWU emits any connection-level credit still batched in
+// pendingConnWU, regardless of the wuThreshold.
+func (t *ShmServerTransport) flushPendingConnWU() {
+	if t.closed.Load() {
+		return
+	}
+	if v := t.pendingConnWU.Swap(0); v > 0 {
+		t.emitWindowUpdateFrame(0, v, nil)
+	}
+}
+
 // sendStreamWindowUpdate is the server-side lockless stream WU
 // emission path. Mirror of the client version; per-stream pending
 // accumulator lives on Stream.pendingWU.
@@ -1096,10 +1107,14 @@ func (t *ShmServerTransport) handleMessage(streamID uint32, flags uint8, payload
 
 	// Send BDP ping if BDP estimator requests it
 	if sendBDPPing {
-		// Send window update before BDP ping to avoid excessive ping detection
-		if wu := t.connInFlow.reset(); wu > 0 {
-			t.sendWindowUpdate(0, wu)
-		}
+		// Send window update before BDP ping to avoid excessive ping
+		// detection. Flush the drip accumulator, NOT connInFlow's unacked
+		// count: every DATA byte was already credited to pendingConnWU by
+		// onDataFrameReceived, so re-sending unacked would credit those
+		// bytes twice and lift the peer's connection window past 2^31-1
+		// (RFC 7540 §6.9.1).
+		t.connInFlow.reset()
+		t.flushPendingConnWU()
 		t.sendBDPPing()
 	}
 
@@ -1150,9 +1165,10 @@ func (t *ShmServerTransport) handleMessageBuffer(streamID uint32, flags uint8, b
 
 	// Send BDP ping if BDP estimator requests it
 	if sendBDPPing {
-		if wu := t.connInFlow.reset(); wu > 0 {
-			t.sendWindowUpdate(0, wu)
-		}
+		// See handleMessage: flush the drip accumulator, never re-send
+		// connInFlow's already-credited unacked bytes.
+		t.connInFlow.reset()
+		t.flushPendingConnWU()
 		t.sendBDPPing()
 	}
 
