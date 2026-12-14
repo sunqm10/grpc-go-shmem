@@ -23,10 +23,10 @@ building blocks.
   256 KiB, 1 MiB, 4 MiB; at 100 and 1000 only up to 64 KiB.
 - Concurrency 1, 10, 100, 1000 in two models:
   - **multiplexed**: one ClientConn, one connection, N concurrent calls; SHM
-    single-stream mode off. The SHM client opens at most 100 streams per
-    connection; further calls queue for a slot. Multiplexed streaming at 1000
-    does not exist (a streaming call holds its stream for the whole run) and is
-    recorded in `skipped` as by design.
+    single-stream mode off. Neither transport limits streams per connection
+    in Go, so all N calls are concurrent streams. Multiplexed streaming at
+    1000 is skipped (recorded in `skipped`) to match the shared contract,
+    where the .NET transports limit a connection to 100 streams.
   - **clients**: N ClientConns in one client process, each with its own
     connection and one call in flight; SHM single-stream mode on
     (`shmsc.WithSingleStream`, CONNECT bit 0 = MaxStreams 1), its valid use. UDS
@@ -40,7 +40,7 @@ building blocks.
 
 | | SHM | UDS |
 |---|---|---|
-| `default` | library defaults | grpc-go defaults: 64 KiB windows with the BDP dynamic window, no server stream limit |
+| `default` | library defaults | grpc-go defaults: 64 KiB windows with the BDP dynamic window |
 | `equal` (headline) | the same: SHM has one configuration, the SHM/H2-1 profile | grpc-go options set to the profile values where grpc-go can express them |
 
 What the equal arm aligns, verified on the wire (see `http2` below):
@@ -52,10 +52,17 @@ What the equal arm aligns, verified on the wire (see `http2` below):
 | Dynamic window (BDP) | none | off (setting a window disables it) | yes |
 | Max DATA frame | 2^24-1 | **16384**: grpc-go's server advertises SETTINGS_MAX_FRAME_SIZE=16384 and both sides send 16 KiB frames; not configurable | **no** |
 | HPACK dynamic table | 4096 | 4096 (grpc-go default) | yes |
-| Streams per connection | 100 | 100 (`MaxConcurrentStreams`) | yes |
+| Streams per connection | none declared (data segment MaxStreams) | none (grpc-go server default; not set) | yes |
 
-The equal-arm options are given to UDS only: the SHM transports honour
-grpc's window and stream-limit options and would leave their profile.
+The equal-arm options are given to UDS only. (The SHM transports ignore
+grpc's window options - the profile values are fixed for both peers - but
+would adopt a server stream limit.)
+
+The 100-stream figure of the .NET implementation (its SHM transport and
+Kestrel both limit a connection to 100) does not apply to Go: the shmsc
+listener declares no limit, so multiplexed c100 and c1000 put every call on
+the connection as a stream, on both transports. Multiplexed streaming at
+1000 is still skipped, to measure the same cells as .NET.
 
 ## Presets (`shm_profiles.json`, embedded)
 
