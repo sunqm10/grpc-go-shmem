@@ -149,7 +149,7 @@ func NewShmListener(addr *ShmAddr, segmentSize, ringASize, ringBSize uint64) (*S
 		segmentSize:    segmentSize,
 		ringASize:      ringASize,
 		ringBSize:      ringBSize,
-		maxStreams:     uint32(math.MaxUint32),
+		maxStreams:     defaultListenerMaxStreams,
 	}
 
 	// Create the control-plane segment used to establish connections without any

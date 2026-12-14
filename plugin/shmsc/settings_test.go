@@ -50,6 +50,9 @@ func TestSettingsDefaults(t *testing.T) {
 	if s.SpinIterations != 0 {
 		t.Errorf("SpinIterations = %d, want 0 (no spin by default)", s.SpinIterations)
 	}
+	if s.DeclaredMaxStreams != 0 {
+		t.Errorf("DeclaredMaxStreams = %d, want 0 (listeners declare no per-connection limit)", s.DeclaredMaxStreams)
+	}
 	if !s.InSHMH2Profile || len(s.AppliedEnv) != 0 || len(s.EnvErrors) != 0 {
 		t.Errorf("defaults: InSHMH2Profile=%v AppliedEnv=%v EnvErrors=%v", s.InSHMH2Profile, s.AppliedEnv, s.EnvErrors)
 	}

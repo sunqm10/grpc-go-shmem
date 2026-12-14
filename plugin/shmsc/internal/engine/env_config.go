@@ -20,6 +20,7 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"runtime"
 	"sort"
@@ -79,6 +80,12 @@ func init() {
 	}
 }
 
+// defaultListenerMaxStreams is the MaxStreams a listener writes into every
+// data segment it creates, i.e. the per-connection stream limit clients
+// obey. math.MaxUint32 declares no limit (the gRFC encodes "no declared
+// limit" as 0; both mean the same to a client).
+var defaultListenerMaxStreams = uint32(math.MaxUint32)
+
 // Settings is a snapshot of the parameters new connections in this process
 // use, read from the variables the transport actually consults (not from
 // documentation). See shmsc.CurrentSettings.
@@ -86,7 +93,7 @@ type Settings struct {
 	StreamWindow        int
 	ConnWindow          int
 	MaxFrame            int
-	ClientMaxStreams    int
+	DeclaredMaxStreams  int
 	SpinIterations      int
 	SpinLimit           int
 	WakeMechanism       string
@@ -100,15 +107,15 @@ type Settings struct {
 // CurrentSettings returns the process-wide settings in effect.
 func CurrentSettings() Settings {
 	s := Settings{
-		StreamWindow:     shmInitialWindowSize,
-		ConnWindow:       maxWindowSize,
-		MaxFrame:         shmMaxFrameSize,
-		ClientMaxStreams: defaultMaxStreamsClient,
-		SpinIterations:   int(loadShmSpinMax()),
-		SpinLimit:        spinIterationsLimit,
-		RecognisedEnv:    append([]string(nil), envKnobs...),
-		AppliedEnv:       map[string]string{},
-		EnvErrors:        append([]string(nil), envErrors...),
+		StreamWindow:       shmInitialWindowSize,
+		ConnWindow:         maxWindowSize,
+		MaxFrame:           shmMaxFrameSize,
+		DeclaredMaxStreams: declaredMaxStreams(),
+		SpinIterations:     int(loadShmSpinMax()),
+		SpinLimit:          spinIterationsLimit,
+		RecognisedEnv:      append([]string(nil), envKnobs...),
+		AppliedEnv:         map[string]string{},
+		EnvErrors:          append([]string(nil), envErrors...),
 	}
 	for k, v := range envApplied {
 		s.AppliedEnv[k] = v
@@ -141,4 +148,13 @@ func CurrentSettings() Settings {
 func WakeSyscalls() (wake, wait uint64) {
 	c := LoadShmDataSegWakeCounters()
 	return c.WakeSyscalls, c.WaitSyscalls
+}
+
+// declaredMaxStreams reports the per-connection stream limit listeners in
+// this process declare: 0 for none (the gRFC's encoding of "no limit").
+func declaredMaxStreams() int {
+	if defaultListenerMaxStreams == math.MaxUint32 {
+		return 0
+	}
+	return int(defaultListenerMaxStreams)
 }

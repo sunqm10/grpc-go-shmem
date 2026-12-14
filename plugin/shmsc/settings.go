@@ -38,9 +38,11 @@ type Settings struct {
 	// MaxFrame is the largest DATA frame payload the transport emits
 	// (profile: 2^24-1; anything else is outside the profile).
 	MaxFrame int
-	// ClientMaxStreams is the number of concurrent streams a client opens on
-	// one connection before further calls wait for a slot.
-	ClientMaxStreams int
+	// DeclaredMaxStreams is the per-connection stream limit a listener in
+	// this process writes into each data segment (the segment's MaxStreams,
+	// which clients obey); 0 means no limit is declared, the default. A
+	// connection opened with WithSingleStream is limited to 1 regardless.
+	DeclaredMaxStreams int
 	// SpinIterations is the adaptive pre-wait spin bound; 0 means no spin
 	// (the default). SpinLimit is the platform's cap.
 	SpinIterations, SpinLimit int
@@ -73,7 +75,7 @@ func CurrentSettings() Settings {
 		StreamWindow:        s.StreamWindow,
 		ConnWindow:          s.ConnWindow,
 		MaxFrame:            s.MaxFrame,
-		ClientMaxStreams:    s.ClientMaxStreams,
+		DeclaredMaxStreams:  s.DeclaredMaxStreams,
 		SpinIterations:      s.SpinIterations,
 		SpinLimit:           s.SpinLimit,
 		WakeMechanism:       s.WakeMechanism,
