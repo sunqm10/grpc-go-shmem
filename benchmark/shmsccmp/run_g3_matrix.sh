@@ -11,9 +11,11 @@
 #
 #   bash benchmark/shmsccmp/run_g3_matrix.sh [--shm-profile NAME] [--os-label NAME]
 #        [--impl plugin|mono] [--suites "grfcbench official"] [--models "multiplexed clients"] [--smoke]
-#        [--host-note TEXT]
+#        [--host-note TEXT] [--go go1.27.4]
 #   bash benchmark/shmsccmp/run_g3_matrix.sh --remeasure CELLS --reason TEXT [same options]
 #
+# --go pins the Go toolchain (exported as GOTOOLCHAIN; default go1.27.4), so
+#   the run does not depend on, or change with, the installed Go.
 # --shm-profile picks a preset from grfcbench/shm_profiles.json (default,
 #   spin, frame16k): exactly that preset's SHM_* variables are set, only the
 #   cells it lists are measured, and every results file records it as
@@ -49,8 +51,10 @@ MODELS="multiplexed clients"
 HOST_NOTE=""
 REMEASURE=""
 REASON=""
+GO_PIN=go1.27.4
 while [ $# -gt 0 ]; do
   case "$1" in
+    --go) GO_PIN=$2; shift 2 ;;
     --shm-profile) PROFILE=$2; shift 2 ;;
     --os-label) OS_LABEL=$2; shift 2 ;;
     --impl) IMPL=$2; shift 2 ;;
@@ -77,8 +81,17 @@ fi
 EXE=""; [ "$OS_LABEL" = windows ] && EXE=.exe
 BIN=$HERE/out/bin
 mkdir -p "$BIN"
+# Pin the toolchain independently of the installed Go: an installed Go was
+# once upgraded by the OS package manager in the middle of a run. With an
+# exact GOTOOLCHAIN the go command fetches (once) and runs that release, so
+# an upgrade of the installed Go no longer changes what builds and measures.
+export GOTOOLCHAIN=$GO_PIN
 GOVERSION=$(go version)
-echo "toolchain: $GOVERSION"
+echo "toolchain: $GOVERSION (pinned with GOTOOLCHAIN=$GO_PIN)"
+case "$GOVERSION" in
+  "go version $GO_PIN "*) ;;
+  *) echo "STOP: wanted $GO_PIN, the go command reports: $GOVERSION" >&2; exit 4 ;;
+esac
 # Build both binaries on this OS; prove they are fresh.
 STAMP=$(mktemp); sleep 1
 (cd "$HERE" && go build -o "$BIN/grfcbench$EXE" ./grfcbench)

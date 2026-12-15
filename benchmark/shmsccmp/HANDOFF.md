@@ -168,7 +168,7 @@ and mono; outputs in the commit messages).
 | `-transport=shmsc`, `-shmscRingBytes` | `benchmark/benchmain/shmsc` | benchmain over the plugin |
 | `-initialWindowSize`, `-initialConnWindowSize`, `-maxConcurrentStreams`, `-maxMessageSize`, `-warmupTime`, `-preconnect`, `-g3report` | benchmain | opt-in; defaults unchanged |
 | `harness.RegisterTransport` | `benchmark/benchmain/internal/harness` | add a transport from a nested module |
-| `--shm-profile`, `--smoke`, `--impl`, `--suites`, `--models`, `--os-label`, `--host-note`, `--remeasure`/`--reason` | `run_g3_matrix.sh` | see the script header |
+| `--shm-profile`, `--smoke`, `--impl`, `--suites`, `--models`, `--os-label`, `--host-note`, `--remeasure`/`--reason`, `--go` | `run_g3_matrix.sh` | see the script header |
 | `-role=block\|cell\|server\|check\|remeasure\|settings\|preset` | grfcbench | see `grfcbench/main.go` |
 
 ## T4 - smoke, Linux, docs
@@ -197,8 +197,11 @@ informational rule 2 showed default 190 us vs equal 52 us for the same cell -
 2 s single repetitions of an in-process harness under WSL2, so not
 conclusive; watch this cell in the full run.
 
-**Full Linux measurement** (bare metal, clean tree of the bench branch, Go
-1.27.x on PATH; builds on the machine):
+**Full Linux measurement** (bare metal, clean tree of the bench branch, any
+Go >= 1.21 on PATH; the driver pins go1.27.4 with `GOTOOLCHAIN` (`--go` to
+change), so an upgrade of the installed Go mid-run - which happened on the
+Windows VM, WinGet upgraded it to 1.27.5 - changes nothing; builds on the
+machine):
 
 ```bash
 bash benchmark/shmsccmp/run_g3_matrix.sh --host-note "<machine>"                         # default: both suites, full matrix
