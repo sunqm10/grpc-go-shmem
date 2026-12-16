@@ -38,6 +38,11 @@ var (
 	contractConcurrency = []int{1, 10, 100, 1000}
 	contractWorkloads   = []string{"unary", "streaming"}
 	contractModels      = []string{modelMultiplexed, modelClients}
+
+	// The mono reference measures a reduced matrix (run_g3_matrix.sh
+	// --impl mono, default preset only); keep the two lists in step.
+	monoPayloads    = []int{1, 1024, 65536, 1048576}
+	monoConcurrency = []int{1, 10}
 )
 
 // highConcurrencyMaxPayload: at 100 and 1000 only payloads up to 64 KiB run.
@@ -427,14 +432,17 @@ func aggregate(reps []logLine) run {
 }
 
 // expectedCells lists the cells a preset's matrix contains (both
-// transports), for the completeness check.
-func expectedCells(p preset) []string {
+// transports) for an SHM implementation, for the completeness check.
+func expectedCells(p preset, impl string) []string {
 	payloads, conc := contractPayloads, contractConcurrency
 	if len(p.Payloads) > 0 {
 		payloads = p.Payloads
 	}
 	if len(p.Concurrency) > 0 {
 		conc = p.Concurrency
+	}
+	if impl == implMono {
+		payloads, conc = monoPayloads, monoConcurrency
 	}
 	var out []string
 	for _, m := range contractModels {
@@ -463,7 +471,7 @@ func missingCells(doc document, o blockOpts, p preset) int {
 		have[cellKey(r.Transport, r.Workload, r.PayloadBytes, r.Concurrency, r.ConcurrencyModel)] = true
 	}
 	n := 0
-	for _, k := range expectedCells(p) {
+	for _, k := range expectedCells(p, o.Impl) {
 		if !have[k] {
 			n++
 		}
