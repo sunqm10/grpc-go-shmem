@@ -15,8 +15,9 @@ processes, 5 s warm-up, 30 s, 3 repetitions, median; both arms alternating in
 ~15-minute blocks; on a gRPC-Go v1.86.0 core. Field names and meanings follow
 the .NET `results.json`; see `../grfcbench/README.md` for the Go additions.
 
-**No full-matrix data has been committed yet.** The full measurement runs on
-bare-metal Linux together with .NET:
+**No citable full-matrix data has been committed yet.** The citable
+measurement runs on bare-metal Linux (or a dedicated Linux VM) together with
+.NET:
 
 ```bash
 bash benchmark/shmsccmp/run_g3_matrix.sh                          # default preset, both suites
@@ -25,7 +26,32 @@ bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile frame16k   # outside the 
 bash benchmark/shmsccmp/run_g3_matrix.sh --impl mono              # in-tree implementation, reference
 ```
 
-Windows was smoke-tested only (`--smoke`); see `HANDOFF.md`.
+## Preview - current contract, not citable
+
+### `2026-12-preview/`
+
+Full runs of the current contract on the development machine, to check the
+whole path end to end and to see the shape of the results before the
+citable run. **Not citable**: an Azure VM and, for Linux, WSL2 nested inside
+it. Findings are in `HANDOFF.md` ("Full preview runs").
+
+| Directory | Host | Commit | Contents |
+|---|---|---|---|
+| `windows/` | Azure VM, EPYC 7763, 8 cores / 16 threads, 64 GB, Windows 11 26300 (`host_kind: vm`) | `5dea67b6b` (default preset, spin grfcbench), `44c0df882` (spin official, frame16k, mono) - the two differ only in the driver script | presets default, spin, frame16k: both suites, both arms; `impl-mono/` (grfcbench); 14 files, every cell, 0 failed calls, 0 leftover segments |
+| `wsl2-linux/` | WSL2 Ubuntu 24.04 on that VM (`host_kind: wsl2`) - nested virtualization: every wake costs several times bare metal, absolute numbers are ~3x Windows for both transports | `44c0df882` | default preset only: both suites, both arms; every cell, 0 failed calls, 0 leftover segments |
+
+Notes:
+- `impl-mono/` reports `complete: false` although all 64 runs of the mono
+  matrix are present: the completeness check of that commit counted the
+  plugin matrix (fixed in `f46ec7122`). Its `spin`/`wake` fields are the
+  plugin's report, not mono's (both are no-spin there).
+- `wsl2-linux/grfcbench/*`: eight cells (unary 1 B and 1 KiB, multiplexed,
+  c1-c1000) were measured before a host reboot and re-measured afterwards in
+  both arms; see `remeasured` in each file. The nested VM drifts 20-35% over
+  hours, so use SHM/UDS ratios (measured back to back within a cell), not
+  absolute values.
+- Each directory holds `results.json` (aggregated) and `results.jsonl` (the
+  repetition log it was computed from).
 
 ## History - not citable
 

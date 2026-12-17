@@ -1,0 +1,5729 @@
+{
+  "schema": "grfc-g3-bench-v1",
+  "lang": "go",
+  "harness": "grfcbench (benchmark/shmsccmp/grfcbench: client and server in separate processes, fresh server process per repetition)",
+  "commit": "44c0df8827de6aaebfe0263290f4192da7a381d1",
+  "dirty": false,
+  "toolchain": "go1.27.4",
+  "os": "windows",
+  "arch": "amd64",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "cores": 8,
+  "threads": 16,
+  "arm": "default",
+  "process_model": "separate",
+  "started_utc": "2026-12-16T00:38:52Z",
+  "concurrency_models": {
+    "clients": "N ClientConns in one client process, each with its own connection and one call in flight; SHM single-stream on (shmsc.WithSingleStream); UDS one connection per ClientConn too",
+    "multiplexed": "one client, one ClientConn and connection, N concurrent calls; SHM single-stream off; neither SHM (data segment MaxStreams: none declared) nor grpc-go's UDS server limits streams per connection, so all N calls are concurrent streams"
+  },
+  "clients_ring_bytes_at_high_concurrency": 1048576,
+  "high_concurrency_rule": "concurrency \u003e= 100 runs payloads up to 65536 B only",
+  "max_message_bytes": 536870912,
+  "spin": {
+    "SHM_SPIN_ITERS": "",
+    "note": "spin_iterations is the transport's own report (shmsc.CurrentSettings); 0 = no spin, the default",
+    "spin_iterations": 0,
+    "wake_mechanism": "windows-named-event"
+  },
+  "system_cpu_method": "GetSystemTimes, busy percent of all logical CPUs over the measurement window",
+  "shm_profile": {
+    "description": "Library defaults: no spin, the SHM/H2-1 profile (32 MiB stream window, 2^31-1 connection window, 2^24-1 max frame). The full matrix.",
+    "env": {},
+    "in_shm_h2_profile": true,
+    "name": "default"
+  },
+  "runs": [
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 276.9,
+        "p90": 579.1,
+        "p99": 4084.7,
+        "mean": 514.6898076262453
+      },
+      "throughput_mb_per_s": 0.0019405536358858885,
+      "throughput_counts_both_directions": false,
+      "rps": 1940.5536358858885,
+      "cpu_us_per_op": 516.0317544417364,
+      "rss_peak_mb": 20.08984375,
+      "system_cpu_percent": 95.17252604166667,
+      "system_cpu_busy_cores": 15.227604166666667,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.234,
+        "p50_ms": 1.23,
+        "p99_ms": 1.23,
+        "max_ms": 1.23
+      },
+      "ops": 218389,
+      "repetitions_detail": [
+        {
+          "p50_us": 278.7,
+          "p99_us": 4812.1,
+          "rps": 1940.5536358858885,
+          "utc": "2026-12-16T00:39:27Z",
+          "block": 1
+        },
+        {
+          "p50_us": 276.9,
+          "p99_us": 4084.7,
+          "rps": 1887.3570374626372,
+          "utc": "2026-12-16T00:41:13Z",
+          "block": 1
+        },
+        {
+          "p50_us": 244.7,
+          "p99_us": 1298.8,
+          "rps": 3451.5601547231745,
+          "utc": "2026-12-16T00:41:49Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 179.3,
+        "p90": 264.5,
+        "p99": 1825.8,
+        "mean": 256.9645053653683
+      },
+      "throughput_mb_per_s": 0.003883951858799671,
+      "throughput_counts_both_directions": false,
+      "rps": 3883.9518587996713,
+      "cpu_us_per_op": 339.89243530249354,
+      "rss_peak_mb": 95.1015625,
+      "system_cpu_percent": 76.69182717334722,
+      "system_cpu_busy_cores": 12.270692347735555,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 15.781,
+        "p50_ms": 15.775,
+        "p99_ms": 15.775,
+        "max_ms": 15.775
+      },
+      "shm_impl": "mono",
+      "ops": 341220,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 165.4,
+          "p99_us": 1789.2,
+          "rps": 4083.582209193509,
+          "utc": "2026-12-16T00:40:02Z",
+          "block": 1
+        },
+        {
+          "p50_us": 179.3,
+          "p99_us": 1825.8,
+          "rps": 3883.9518587996713,
+          "utc": "2026-12-16T00:40:38Z",
+          "block": 1
+        },
+        {
+          "p50_us": 191.1,
+          "p99_us": 2261.2,
+          "rps": 3385.834729149068,
+          "utc": "2026-12-16T00:42:25Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 398.2,
+        "p90": 958.9,
+        "p99": 3766.7,
+        "mean": 575.7089832502317
+      },
+      "throughput_mb_per_s": 0.017341384717666303,
+      "throughput_counts_both_directions": false,
+      "rps": 17341.384717666304,
+      "cpu_us_per_op": 153.05259434959615,
+      "rss_peak_mb": 30.59375,
+      "system_cpu_percent": 92.138671875,
+      "system_cpu_busy_cores": 14.7421875,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 0.702,
+        "p50_ms": 0.698,
+        "p99_ms": 0.698,
+        "max_ms": 0.698
+      },
+      "ops": 1366770,
+      "repetitions_detail": [
+        {
+          "p50_us": 466.7,
+          "p99_us": 9695.9,
+          "rps": 10270.84585996276,
+          "utc": "2026-12-16T00:43:00Z",
+          "block": 1
+        },
+        {
+          "p50_us": 368.7,
+          "p99_us": 3766.7,
+          "rps": 17341.384717666304,
+          "utc": "2026-12-16T00:44:48Z",
+          "block": 1
+        },
+        {
+          "p50_us": 398.2,
+          "p99_us": 2758.6,
+          "rps": 17946.233870510816,
+          "utc": "2026-12-16T00:45:23Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 271.3,
+        "p90": 784.5,
+        "p99": 4087.3,
+        "mean": 496.545420583373
+      },
+      "throughput_mb_per_s": 0.020102463065471168,
+      "throughput_counts_both_directions": false,
+      "rps": 20102.46306547117,
+      "cpu_us_per_op": 120.91948450620575,
+      "rss_peak_mb": 387.10546875,
+      "system_cpu_percent": 97.412109375,
+      "system_cpu_busy_cores": 15.5859375,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 16.11,
+        "p50_ms": 16.104,
+        "p99_ms": 16.104,
+        "max_ms": 16.104
+      },
+      "shm_impl": "mono",
+      "ops": 2419809,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 207.1,
+          "p99_us": 886.3,
+          "rps": 41923.9962719159,
+          "utc": "2026-12-16T00:43:36Z",
+          "block": 1
+        },
+        {
+          "p50_us": 271.3,
+          "p99_us": 4087.3,
+          "rps": 20102.46306547117,
+          "utc": "2026-12-16T00:44:12Z",
+          "block": 1
+        },
+        {
+          "p50_us": 273.2,
+          "p99_us": 5136.6,
+          "rps": 18633.19486675578,
+          "utc": "2026-12-16T00:45:59Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 202.9,
+        "p90": 355.9,
+        "p99": 1977.9,
+        "mean": 287.90729929113485
+      },
+      "throughput_mb_per_s": 3.5487930960833656,
+      "throughput_counts_both_directions": false,
+      "rps": 3465.6182578939115,
+      "cpu_us_per_op": 354.1272906565864,
+      "rss_peak_mb": 216.15234375,
+      "system_cpu_percent": 89.71396960723699,
+      "system_cpu_busy_cores": 14.354235137157918,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 17.894,
+        "p50_ms": 17.886,
+        "p99_ms": 17.886,
+        "max_ms": 17.886
+      },
+      "shm_impl": "mono",
+      "ops": 282174,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 192.5,
+          "p99_us": 1363.2,
+          "rps": 4056.3100095507784,
+          "utc": "2026-12-16T01:01:10Z",
+          "block": 2
+        },
+        {
+          "p50_us": 218.6,
+          "p99_us": 5629.5,
+          "rps": 1883.8285798058837,
+          "utc": "2026-12-16T01:02:56Z",
+          "block": 2
+        },
+        {
+          "p50_us": 202.9,
+          "p99_us": 1977.9,
+          "rps": 3465.6182578939115,
+          "utc": "2026-12-16T01:03:32Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 232.1,
+        "p90": 324.8,
+        "p99": 817.4,
+        "mean": 258.1694831228176
+      },
+      "throughput_mb_per_s": 3.9589456798599736,
+      "throughput_counts_both_directions": false,
+      "rps": 3866.1578904882554,
+      "cpu_us_per_op": 509.3605749683098,
+      "rss_peak_mb": 21.328125,
+      "system_cpu_percent": 73.96894632336186,
+      "system_cpu_busy_cores": 11.835031411737898,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.009,
+        "p50_ms": 1.006,
+        "p99_ms": 1.006,
+        "max_ms": 1.006
+      },
+      "ops": 330868,
+      "repetitions_detail": [
+        {
+          "p50_us": 258.2,
+          "p99_us": 2270.1,
+          "rps": 2787.38162186384,
+          "utc": "2026-12-16T01:01:45Z",
+          "block": 2
+        },
+        {
+          "p50_us": 204.1,
+          "p99_us": 713.8,
+          "rps": 4375.335587199545,
+          "utc": "2026-12-16T01:02:20Z",
+          "block": 2
+        },
+        {
+          "p50_us": 232.1,
+          "p99_us": 817.4,
+          "rps": 3866.1578904882554,
+          "utc": "2026-12-16T01:04:07Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 287.6,
+        "p90": 957.3,
+        "p99": 6217.9,
+        "mean": 632.1626663598925
+      },
+      "throughput_mb_per_s": 16.170414636429896,
+      "throughput_counts_both_directions": false,
+      "rps": 15791.42054338857,
+      "cpu_us_per_op": 130.27786983347653,
+      "rss_peak_mb": 420.234375,
+      "system_cpu_percent": 97.74856845393025,
+      "system_cpu_busy_cores": 15.63977095262884,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 26.963,
+        "p50_ms": 26.951,
+        "p99_ms": 26.951,
+        "max_ms": 26.951
+      },
+      "shm_impl": "mono",
+      "ops": 1803571,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 310.6,
+          "p99_us": 6217.9,
+          "rps": 15224.808304901497,
+          "utc": "2026-12-16T01:04:43Z",
+          "block": 2
+        },
+        {
+          "p50_us": 287.6,
+          "p99_us": 6227.9,
+          "rps": 15791.42054338857,
+          "utc": "2026-12-16T01:06:30Z",
+          "block": 2
+        },
+        {
+          "p50_us": 237.9,
+          "p99_us": 2023.5,
+          "rps": 29102.47621746782,
+          "utc": "2026-12-16T01:07:06Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 437.1,
+        "p90": 1119.9,
+        "p99": 3087.7,
+        "mean": 632.9220578196429
+      },
+      "throughput_mb_per_s": 16.150437882631223,
+      "throughput_counts_both_directions": false,
+      "rps": 15771.911994757053,
+      "cpu_us_per_op": 177.4964018589867,
+      "rss_peak_mb": 30.6328125,
+      "system_cpu_percent": 94.88932291666666,
+      "system_cpu_busy_cores": 15.182291666666664,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.089,
+        "p50_ms": 1.079,
+        "p99_ms": 1.079,
+        "max_ms": 1.079
+      },
+      "ops": 1326255,
+      "repetitions_detail": [
+        {
+          "p50_us": 519.2,
+          "p99_us": 9065.6,
+          "rps": 9376.122476311923,
+          "utc": "2026-12-16T01:05:18Z",
+          "block": 2
+        },
+        {
+          "p50_us": 367.2,
+          "p99_us": 2566.4,
+          "rps": 19059.827740199024,
+          "utc": "2026-12-16T01:05:54Z",
+          "block": 2
+        },
+        {
+          "p50_us": 437.1,
+          "p99_us": 3087.7,
+          "rps": 15771.911994757053,
+          "utc": "2026-12-16T01:07:41Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 436.6,
+        "p90": 999.4,
+        "p99": 2971,
+        "mean": 617.3049486999876
+      },
+      "throughput_mb_per_s": 106.03134996126688,
+      "throughput_counts_both_directions": false,
+      "rps": 1617.910003071089,
+      "cpu_us_per_op": 1362.6282627322314,
+      "rss_peak_mb": 21.8046875,
+      "system_cpu_percent": 85.88625715773036,
+      "system_cpu_busy_cores": 13.741801145236856,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.953,
+        "p50_ms": 1.943,
+        "p99_ms": 1.943,
+        "max_ms": 1.943
+      },
+      "ops": 153717,
+      "repetitions_detail": [
+        {
+          "p50_us": 436.6,
+          "p99_us": 3206.7,
+          "rps": 1617.910003071089,
+          "utc": "2026-12-16T01:08:25Z",
+          "block": 3
+        },
+        {
+          "p50_us": 402.4,
+          "p99_us": 2025.8,
+          "rps": 1910.9277024663702,
+          "utc": "2026-12-16T01:10:12Z",
+          "block": 3
+        },
+        {
+          "p50_us": 452,
+          "p99_us": 2971,
+          "rps": 1595.0176702598114,
+          "utc": "2026-12-16T01:10:47Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 238.8,
+        "p90": 602.1,
+        "p99": 2931.2,
+        "mean": 405.16630608431944
+      },
+      "throughput_mb_per_s": 161.35366437535367,
+      "throughput_counts_both_directions": false,
+      "rps": 2462.0615291649424,
+      "cpu_us_per_op": 613.2635861471392,
+      "rss_peak_mb": 188.328125,
+      "system_cpu_percent": 88.84765625,
+      "system_cpu_busy_cores": 14.215625,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 15.062,
+        "p50_ms": 15.044,
+        "p99_ms": 15.044,
+        "max_ms": 15.044
+      },
+      "shm_impl": "mono",
+      "ops": 245090,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 225.6,
+          "p99_us": 1264.6,
+          "rps": 3481.3171584382517,
+          "utc": "2026-12-16T01:09:01Z",
+          "block": 3
+        },
+        {
+          "p50_us": 250.6,
+          "p99_us": 3358,
+          "rps": 2225.6538705285084,
+          "utc": "2026-12-16T01:09:37Z",
+          "block": 3
+        },
+        {
+          "p50_us": 238.8,
+          "p99_us": 2931.2,
+          "rps": 2462.0615291649424,
+          "utc": "2026-12-16T01:11:22Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1706,
+        "p90": 3047.7,
+        "p99": 7597,
+        "mean": 1998.1839764748242
+      },
+      "throughput_mb_per_s": 327.5872352776242,
+      "throughput_counts_both_directions": false,
+      "rps": 4998.584522668826,
+      "cpu_us_per_op": 736.2036314655891,
+      "rss_peak_mb": 41.50390625,
+      "system_cpu_percent": 82.81168662155127,
+      "system_cpu_busy_cores": 13.249869859448204,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.932,
+        "p50_ms": 1.905,
+        "p99_ms": 1.905,
+        "max_ms": 1.905
+      },
+      "ops": 409600,
+      "repetitions_detail": [
+        {
+          "p50_us": 1651.2,
+          "p99_us": 4989.7,
+          "rps": 5543.525227664584,
+          "utc": "2026-12-16T01:11:58Z",
+          "block": 3
+        },
+        {
+          "p50_us": 1706,
+          "p99_us": 7597,
+          "rps": 4998.584522668826,
+          "utc": "2026-12-16T01:13:44Z",
+          "block": 3
+        },
+        {
+          "p50_us": 1981.5,
+          "p99_us": 21289.9,
+          "rps": 3110.3668169376247,
+          "utc": "2026-12-16T01:14:20Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 669.2,
+        "p90": 2401.9,
+        "p99": 10600.6,
+        "mean": 1297.1581027084953
+      },
+      "throughput_mb_per_s": 503.5115389507273,
+      "throughput_counts_both_directions": false,
+      "rps": 7682.9763633839,
+      "cpu_us_per_op": 345.8718198023011,
+      "rss_peak_mb": 336.3359375,
+      "system_cpu_percent": 97.568359375,
+      "system_cpu_busy_cores": 15.6109375,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 19.634,
+        "p50_ms": 19.627,
+        "p99_ms": 19.627,
+        "max_ms": 19.627
+      },
+      "shm_impl": "mono",
+      "ops": 772910,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 561.2,
+          "p99_us": 6459.5,
+          "rps": 10880.680937804513,
+          "utc": "2026-12-16T01:12:33Z",
+          "block": 3
+        },
+        {
+          "p50_us": 669.2,
+          "p99_us": 10600.6,
+          "rps": 7682.9763633839,
+          "utc": "2026-12-16T01:13:09Z",
+          "block": 3
+        },
+        {
+          "p50_us": 724.1,
+          "p99_us": 11500.3,
+          "rps": 7199.117294924602,
+          "utc": "2026-12-16T01:14:56Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 985.3,
+        "p90": 2262.1,
+        "p99": 7972.5,
+        "mean": 1387.5027732765407
+      },
+      "throughput_mb_per_s": 754.7049033007594,
+      "throughput_counts_both_directions": false,
+      "rps": 719.7426827437968,
+      "cpu_us_per_op": 2887.8264324370757,
+      "rss_peak_mb": 206.67578125,
+      "system_cpu_percent": 93.77562308843625,
+      "system_cpu_busy_cores": 15.004099694149799,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 16.359,
+        "p50_ms": 16.341,
+        "p99_ms": 16.341,
+        "max_ms": 16.341
+      },
+      "shm_impl": "mono",
+      "ops": 54054,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 985.3,
+          "p99_us": 7972.5,
+          "rps": 719.7426827437968,
+          "utc": "2026-12-16T01:30:08Z",
+          "block": 4
+        },
+        {
+          "p50_us": 936.6,
+          "p99_us": 7089.7,
+          "rps": 776.0291792837794,
+          "utc": "2026-12-16T01:31:54Z",
+          "block": 4
+        },
+        {
+          "p50_us": 1305.2,
+          "p99_us": 30615.4,
+          "rps": 305.4751191764239,
+          "utc": "2026-12-16T01:32:30Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 4825.1,
+        "p90": 11472.6,
+        "p99": 41899.5,
+        "mean": 7335.731784841076
+      },
+      "throughput_mb_per_s": 142.91071583820002,
+      "throughput_counts_both_directions": false,
+      "rps": 136.29027923412326,
+      "cpu_us_per_op": 8887.642347037252,
+      "rss_peak_mb": 46.14453125,
+      "system_cpu_percent": 96.87337324310255,
+      "system_cpu_busy_cores": 15.499739718896407,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 16,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 1114200,
+          "window_resizes_by_receiver": 5
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 28,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.474,
+        "p50_ms": 1.47,
+        "p99_ms": 1.47,
+        "max_ms": 1.47
+      },
+      "ops": 12113,
+      "repetitions_detail": [
+        {
+          "p50_us": 4825.1,
+          "p99_us": 89816.4,
+          "rps": 94.72202604934374,
+          "utc": "2026-12-16T01:30:43Z",
+          "block": 4
+        },
+        {
+          "p50_us": 4011.1,
+          "p99_us": 41899.5,
+          "rps": 172.6818079715302,
+          "utc": "2026-12-16T01:31:19Z",
+          "block": 4
+        },
+        {
+          "p50_us": 4971.7,
+          "p99_us": 40214.2,
+          "rps": 136.29027923412326,
+          "utc": "2026-12-16T01:33:06Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3403.2,
+        "p90": 6400.4,
+        "p99": 14555.2,
+        "mean": 3926.5535673958143
+      },
+      "throughput_mb_per_s": 2661.69551483883,
+      "throughput_counts_both_directions": false,
+      "rps": 2538.390650595503,
+      "cpu_us_per_op": 1733.9683831832147,
+      "rss_peak_mb": 1494.90625,
+      "system_cpu_percent": 96.99869791666667,
+      "system_cpu_busy_cores": 15.519791666666668,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 19.783,
+        "p50_ms": 19.777,
+        "p99_ms": 19.777,
+        "max_ms": 19.777
+      },
+      "shm_impl": "mono",
+      "ops": 205147,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 3403.2,
+          "p99_us": 12693.5,
+          "rps": 2538.390650595503,
+          "utc": "2026-12-16T01:33:41Z",
+          "block": 4
+        },
+        {
+          "p50_us": 3300,
+          "p99_us": 14555.2,
+          "rps": 2553.852174523298,
+          "utc": "2026-12-16T01:35:28Z",
+          "block": 4
+        },
+        {
+          "p50_us": 3685.6,
+          "p99_us": 39514.1,
+          "rps": 1745.4496786857635,
+          "utc": "2026-12-16T01:36:04Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 17315.1,
+        "p90": 52940.4,
+        "p99": 202827.6,
+        "mean": 28131.762775433665
+      },
+      "throughput_mb_per_s": 372.6701222186487,
+      "throughput_counts_both_directions": false,
+      "rps": 355.40592405190347,
+      "cpu_us_per_op": 5271.648626144879,
+      "rss_peak_mb": 115.3984375,
+      "system_cpu_percent": 97.37441436751692,
+      "system_cpu_busy_cores": 15.579906298802706,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 31,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 28,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.523,
+        "p50_ms": 1.519,
+        "p99_ms": 1.519,
+        "max_ms": 1.519
+      },
+      "ops": 31154,
+      "repetitions_detail": [
+        {
+          "p50_us": 26704.4,
+          "p99_us": 334792.2,
+          "rps": 200.0986591353863,
+          "utc": "2026-12-16T01:34:17Z",
+          "block": 4
+        },
+        {
+          "p50_us": 17315.1,
+          "p99_us": 202827.6,
+          "rps": 355.40592405190347,
+          "utc": "2026-12-16T01:34:52Z",
+          "block": 4
+        },
+        {
+          "p50_us": 16663.9,
+          "p99_us": 98489.9,
+          "rps": 482.56363068241916,
+          "utc": "2026-12-16T01:36:40Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 186.6,
+        "p90": 303.3,
+        "p99": 1683.4,
+        "mean": 254.8618052422341
+      },
+      "throughput_mb_per_s": 0.003915582861470249,
+      "throughput_counts_both_directions": false,
+      "rps": 3915.582861470249,
+      "cpu_us_per_op": 299.6801283742945,
+      "rss_peak_mb": 21.2109375,
+      "system_cpu_percent": 83.49934895833333,
+      "system_cpu_busy_cores": 13.359895833333333,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.304,
+        "p50_ms": 1.3,
+        "p99_ms": 1.3,
+        "max_ms": 1.3
+      },
+      "ops": 355203,
+      "repetitions_detail": [
+        {
+          "p50_us": 186.6,
+          "p99_us": 666,
+          "rps": 4752.885503462217,
+          "utc": "2026-12-16T01:37:22Z",
+          "block": 5
+        },
+        {
+          "p50_us": 180.3,
+          "p99_us": 1683.4,
+          "rps": 3915.582861470249,
+          "utc": "2026-12-16T01:39:08Z",
+          "block": 5
+        },
+        {
+          "p50_us": 191.4,
+          "p99_us": 2778,
+          "rps": 3171.185549414129,
+          "utc": "2026-12-16T01:39:43Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 100.1,
+        "p90": 133.5,
+        "p99": 426,
+        "mean": 113.11259824939168
+      },
+      "throughput_mb_per_s": 0.008806462856171544,
+      "throughput_counts_both_directions": false,
+      "rps": 8806.462856171544,
+      "cpu_us_per_op": 131.80218769228932,
+      "rss_peak_mb": 37.2109375,
+      "system_cpu_percent": 78.88020833333333,
+      "system_cpu_busy_cores": 12.620833333333332,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 18.847,
+        "p50_ms": 18.84,
+        "p99_ms": 18.84,
+        "max_ms": 18.84
+      },
+      "shm_impl": "mono",
+      "ops": 702914,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 103.4,
+          "p99_us": 1527.6,
+          "rps": 5579.542973062261,
+          "utc": "2026-12-16T01:37:57Z",
+          "block": 5
+        },
+        {
+          "p50_us": 100.1,
+          "p99_us": 426,
+          "rps": 8806.462856171544,
+          "utc": "2026-12-16T01:38:33Z",
+          "block": 5
+        },
+        {
+          "p50_us": 92.4,
+          "p99_us": 395.3,
+          "rps": 9042.310330422557,
+          "utc": "2026-12-16T01:40:19Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 241,
+        "p90": 494.1,
+        "p99": 2761.2,
+        "mean": 375.6995042105739
+      },
+      "throughput_mb_per_s": 0.026583599678713894,
+      "throughput_counts_both_directions": false,
+      "rps": 26583.599678713894,
+      "cpu_us_per_op": 54.91660982350197,
+      "rss_peak_mb": 37.9609375,
+      "system_cpu_percent": 93.72395833333333,
+      "system_cpu_busy_cores": 14.995833333333332,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 0.999,
+        "p50_ms": 0.995,
+        "p99_ms": 0.995,
+        "max_ms": 0.995
+      },
+      "ops": 2497854,
+      "repetitions_detail": [
+        {
+          "p50_us": 233.5,
+          "p99_us": 1878.1,
+          "rps": 31649.551458748578,
+          "utc": "2026-12-16T01:40:54Z",
+          "block": 5
+        },
+        {
+          "p50_us": 247.6,
+          "p99_us": 3233.7,
+          "rps": 25026.979379899887,
+          "utc": "2026-12-16T01:42:41Z",
+          "block": 5
+        },
+        {
+          "p50_us": 241,
+          "p99_us": 2761.2,
+          "rps": 26583.599678713894,
+          "utc": "2026-12-16T01:43:16Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 101.5,
+        "p90": 184.4,
+        "p99": 734.8,
+        "mean": 128.9666218306544
+      },
+      "throughput_mb_per_s": 0.07731802346931761,
+      "throughput_counts_both_directions": false,
+      "rps": 77318.02346931762,
+      "cpu_us_per_op": 29.288909467468887,
+      "rss_peak_mb": 161.59375,
+      "system_cpu_percent": 91.97265625,
+      "system_cpu_busy_cores": 14.715625,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 21.66,
+        "p50_ms": 21.654,
+        "p99_ms": 21.654,
+        "max_ms": 21.654
+      },
+      "shm_impl": "mono",
+      "ops": 6229838,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 105.1,
+          "p99_us": 3457.3,
+          "rps": 37212.018767734684,
+          "utc": "2026-12-16T01:41:30Z",
+          "block": 5
+        },
+        {
+          "p50_us": 101.5,
+          "p99_us": 734.8,
+          "rps": 77318.02346931762,
+          "utc": "2026-12-16T01:42:06Z",
+          "block": 5
+        },
+        {
+          "p50_us": 99.4,
+          "p99_us": 384.8,
+          "rps": 93129.06669508945,
+          "utc": "2026-12-16T01:43:52Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 89.7,
+        "p90": 131.4,
+        "p99": 253.8,
+        "mean": 97.79195032258909
+      },
+      "throughput_mb_per_s": 10.43265723646563,
+      "throughput_counts_both_directions": false,
+      "rps": 10188.141832485966,
+      "cpu_us_per_op": 133.88387774331594,
+      "rss_peak_mb": 156.53515625,
+      "system_cpu_percent": 57.94270833333333,
+      "system_cpu_busy_cores": 9.270833333333332,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 15.351,
+        "p50_ms": 15.345,
+        "p99_ms": 15.345,
+        "max_ms": 15.345
+      },
+      "shm_impl": "mono",
+      "ops": 816213,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 89.7,
+          "p99_us": 253.8,
+          "rps": 10188.141832485966,
+          "utc": "2026-12-16T01:59:06Z",
+          "block": 6
+        },
+        {
+          "p50_us": 85.4,
+          "p99_us": 235,
+          "rps": 10522.448909878773,
+          "utc": "2026-12-16T02:00:52Z",
+          "block": 6
+        },
+        {
+          "p50_us": 104.6,
+          "p99_us": 1287.7,
+          "rps": 6492.194245924153,
+          "utc": "2026-12-16T02:01:28Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 177.1,
+        "p90": 286.1,
+        "p99": 1322.1,
+        "mean": 240.65550143865235
+      },
+      "throughput_mb_per_s": 4.246889638459683,
+      "throughput_counts_both_directions": false,
+      "rps": 4147.353162558284,
+      "cpu_us_per_op": 282.6683687779446,
+      "rss_peak_mb": 21.55078125,
+      "system_cpu_percent": 82.56510416666667,
+      "system_cpu_busy_cores": 13.210416666666667,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 2.133,
+        "p50_ms": 2.125,
+        "p99_ms": 2.125,
+        "max_ms": 2.125
+      },
+      "ops": 413617,
+      "repetitions_detail": [
+        {
+          "p50_us": 184.5,
+          "p99_us": 1322.1,
+          "rps": 4147.353162558284,
+          "utc": "2026-12-16T01:59:41Z",
+          "block": 6
+        },
+        {
+          "p50_us": 177.1,
+          "p99_us": 1591.5,
+          "rps": 4040.705964284935,
+          "utc": "2026-12-16T02:00:16Z",
+          "block": 6
+        },
+        {
+          "p50_us": 157.3,
+          "p99_us": 620.6,
+          "rps": 5599.040612842567,
+          "utc": "2026-12-16T02:02:03Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 118.2,
+        "p90": 270.9,
+        "p99": 1389.8,
+        "mean": 182.66026765772034
+      },
+      "throughput_mb_per_s": 55.93063857252776,
+      "throughput_counts_both_directions": false,
+      "rps": 54619.76423098414,
+      "cpu_us_per_op": 33.564009617614396,
+      "rss_peak_mb": 185.53515625,
+      "system_cpu_percent": 94.4901877827318,
+      "system_cpu_busy_cores": 15.118430045237087,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 20.385,
+        "p50_ms": 20.38,
+        "p99_ms": 20.38,
+        "max_ms": 20.38
+      },
+      "shm_impl": "mono",
+      "ops": 4271588,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 114.9,
+          "p99_us": 1212.2,
+          "rps": 59622.41171416917,
+          "utc": "2026-12-16T02:02:39Z",
+          "block": 6
+        },
+        {
+          "p50_us": 118.2,
+          "p99_us": 1389.8,
+          "rps": 54619.76423098414,
+          "utc": "2026-12-16T02:04:26Z",
+          "block": 6
+        },
+        {
+          "p50_us": 123.2,
+          "p99_us": 4632.3,
+          "rps": 28139.579157780576,
+          "utc": "2026-12-16T02:05:02Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 218.9,
+        "p90": 428.2,
+        "p99": 1801.8,
+        "mean": 305.5926708391355
+      },
+      "throughput_mb_per_s": 33.458295311140695,
+      "throughput_counts_both_directions": false,
+      "rps": 32674.116514785837,
+      "cpu_us_per_op": 69.72599295599814,
+      "rss_peak_mb": 42.98828125,
+      "system_cpu_percent": 87.28810802017244,
+      "system_cpu_busy_cores": 13.96609728322759,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.168,
+        "p50_ms": 1.159,
+        "p99_ms": 1.159,
+        "max_ms": 1.159
+      },
+      "ops": 2581784,
+      "repetitions_detail": [
+        {
+          "p50_us": 267.5,
+          "p99_us": 6583.3,
+          "rps": 15830.819948329292,
+          "utc": "2026-12-16T02:03:15Z",
+          "block": 6
+        },
+        {
+          "p50_us": 214.3,
+          "p99_us": 1801.8,
+          "rps": 32674.116514785837,
+          "utc": "2026-12-16T02:03:50Z",
+          "block": 6
+        },
+        {
+          "p50_us": 218.9,
+          "p99_us": 1112.6,
+          "rps": 37541.18393385819,
+          "utc": "2026-12-16T02:05:37Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 335,
+        "p90": 789.4,
+        "p99": 3308.9,
+        "mean": 511.7602156417135
+      },
+      "throughput_mb_per_s": 127.84190176756867,
+      "throughput_counts_both_directions": false,
+      "rps": 1950.7126124201764,
+      "cpu_us_per_op": 968.9032517130017,
+      "rss_peak_mb": 23.109375,
+      "system_cpu_percent": 91.162109375,
+      "system_cpu_busy_cores": 14.5859375,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.978,
+        "p50_ms": 1.969,
+        "p99_ms": 1.969,
+        "max_ms": 1.969
+      },
+      "ops": 189465,
+      "repetitions_detail": [
+        {
+          "p50_us": 335.1,
+          "p99_us": 3308.9,
+          "rps": 1950.7126124201764,
+          "utc": "2026-12-16T02:06:20Z",
+          "block": 7
+        },
+        {
+          "p50_us": 335,
+          "p99_us": 3689.6,
+          "rps": 1893.9015347265654,
+          "utc": "2026-12-16T02:08:06Z",
+          "block": 7
+        },
+        {
+          "p50_us": 313.4,
+          "p99_us": 1599.7,
+          "rps": 2470.7784136325927,
+          "utc": "2026-12-16T02:08:41Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 135.1,
+        "p90": 298.2,
+        "p99": 836.9,
+        "mean": 186.60792276382162
+      },
+      "throughput_mb_per_s": 349.922008309968,
+      "throughput_counts_both_directions": false,
+      "rps": 5339.386113128174,
+      "cpu_us_per_op": 321.1344164012829,
+      "rss_peak_mb": 151.91015625,
+      "system_cpu_percent": 77.87935970848517,
+      "system_cpu_busy_cores": 12.460697553357626,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 16.703,
+        "p50_ms": 16.697,
+        "p99_ms": 16.697,
+        "max_ms": 16.697
+      },
+      "shm_impl": "mono",
+      "ops": 464414,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 139.9,
+          "p99_us": 1693.8,
+          "rps": 4258.499464067596,
+          "utc": "2026-12-16T02:06:56Z",
+          "block": 7
+        },
+        {
+          "p50_us": 131.8,
+          "p99_us": 672.5,
+          "rps": 5882.390568140684,
+          "utc": "2026-12-16T02:07:31Z",
+          "block": 7
+        },
+        {
+          "p50_us": 135.1,
+          "p99_us": 836.9,
+          "rps": 5339.386113128174,
+          "utc": "2026-12-16T02:09:17Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1143.8,
+        "p90": 2898.3,
+        "p99": 11304.1,
+        "mean": 1706.3346634012985
+      },
+      "throughput_mb_per_s": 383.5546630443738,
+      "throughput_counts_both_directions": false,
+      "rps": 5852.579697332364,
+      "cpu_us_per_op": 434.05053630002504,
+      "rss_peak_mb": 47.2421875,
+      "system_cpu_percent": 96.11979166666667,
+      "system_cpu_busy_cores": 15.379166666666668,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.914,
+        "p50_ms": 1.907,
+        "p99_ms": 1.907,
+        "max_ms": 1.907
+      },
+      "ops": 607645,
+      "repetitions_detail": [
+        {
+          "p50_us": 1143.8,
+          "p99_us": 11304.1,
+          "rps": 5852.579697332364,
+          "utc": "2026-12-16T02:09:52Z",
+          "block": 7
+        },
+        {
+          "p50_us": 1144.2,
+          "p99_us": 11828,
+          "rps": 5721.206153148401,
+          "utc": "2026-12-16T02:11:39Z",
+          "block": 7
+        },
+        {
+          "p50_us": 944.8,
+          "p99_us": 4324.6,
+          "rps": 8680.530932665295,
+          "utc": "2026-12-16T02:12:14Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 320.7,
+        "p90": 1017.6,
+        "p99": 2777.7,
+        "mean": 519.6698091476027
+      },
+      "throughput_mb_per_s": 1253.345115138811,
+      "throughput_counts_both_directions": false,
+      "rps": 19124.528734417894,
+      "cpu_us_per_op": 177.6227218681782,
+      "rss_peak_mb": 227.90625,
+      "system_cpu_percent": 91.79463820926601,
+      "system_cpu_busy_cores": 14.687142113482562,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 15.267,
+        "p50_ms": 15.261,
+        "p99_ms": 15.261,
+        "max_ms": 15.261
+      },
+      "shm_impl": "mono",
+      "ops": 1667021,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 294.6,
+          "p99_us": 2512.9,
+          "rps": 20541.37496697677,
+          "utc": "2026-12-16T02:10:28Z",
+          "block": 7
+        },
+        {
+          "p50_us": 360.9,
+          "p99_us": 4369.5,
+          "rps": 15895.30055109715,
+          "utc": "2026-12-16T02:11:03Z",
+          "block": 7
+        },
+        {
+          "p50_us": 320.7,
+          "p99_us": 2777.7,
+          "rps": 19124.528734417894,
+          "utc": "2026-12-16T02:12:49Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 665.4,
+        "p90": 1729.6,
+        "p99": 9079,
+        "mean": 1175.6229343386742
+      },
+      "throughput_mb_per_s": 890.0055253399308,
+      "throughput_counts_both_directions": false,
+      "rps": 848.775410976344,
+      "cpu_us_per_op": 1720.610119047619,
+      "rss_peak_mb": 206.78125,
+      "system_cpu_percent": 93.408203125,
+      "system_cpu_busy_cores": 14.9453125,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 27.597,
+        "p50_ms": 27.587,
+        "p99_ms": 27.587,
+        "max_ms": 27.587
+      },
+      "shm_impl": "mono",
+      "ops": 79021,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 711.2,
+          "p99_us": 10146.4,
+          "rps": 783.7902838463856,
+          "utc": "2026-12-16T02:28:11Z",
+          "block": 8
+        },
+        {
+          "p50_us": 648.9,
+          "p99_us": 7292.2,
+          "rps": 1001.1900986075751,
+          "utc": "2026-12-16T02:29:58Z",
+          "block": 8
+        },
+        {
+          "p50_us": 665.4,
+          "p99_us": 9079,
+          "rps": 848.775410976344,
+          "utc": "2026-12-16T02:30:33Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3237.1,
+        "p90": 5581,
+        "p99": 27227.7,
+        "mean": 4467.415326184093
+      },
+      "throughput_mb_per_s": 234.65817498194625,
+      "throughput_counts_both_directions": false,
+      "rps": 223.7874746150458,
+      "cpu_us_per_op": 7315.482107355865,
+      "rss_peak_mb": 38.9921875,
+      "system_cpu_percent": 79.91861979166667,
+      "system_cpu_busy_cores": 12.786979166666667,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 19,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 425872,
+          "window_resizes_by_receiver": 3
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 22,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 229374,
+          "window_resizes_by_receiver": 2
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.867,
+        "p50_ms": 1.862,
+        "p99_ms": 1.862,
+        "max_ms": 1.862
+      },
+      "ops": 20406,
+      "repetitions_detail": [
+        {
+          "p50_us": 4189.1,
+          "p99_us": 58440,
+          "rps": 134.1229334410743,
+          "utc": "2026-12-16T02:28:47Z",
+          "block": 8
+        },
+        {
+          "p50_us": 3237.1,
+          "p99_us": 27227.7,
+          "rps": 223.7874746150458,
+          "utc": "2026-12-16T02:29:22Z",
+          "block": 8
+        },
+        {
+          "p50_us": 2475.4,
+          "p99_us": 13438.5,
+          "rps": 322.2609003449565,
+          "utc": "2026-12-16T02:31:09Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3107.3,
+        "p90": 6384.6,
+        "p99": 25781.4,
+        "mean": 4499.907606634717
+      },
+      "throughput_mb_per_s": 2318.3243443034225,
+      "throughput_counts_both_directions": false,
+      "rps": 2210.926384261534,
+      "cpu_us_per_op": 1215.4098516546214,
+      "rss_peak_mb": 944.5546875,
+      "system_cpu_percent": 98.25987965522849,
+      "system_cpu_busy_cores": 15.721580744836558,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 26.57,
+        "p50_ms": 26.563,
+        "p99_ms": 26.563,
+        "max_ms": 26.563
+      },
+      "shm_impl": "mono",
+      "ops": 199082,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 3107.3,
+          "p99_us": 25191.1,
+          "rps": 2299.7357651763455,
+          "utc": "2026-12-16T02:31:45Z",
+          "block": 8
+        },
+        {
+          "p50_us": 3196.6,
+          "p99_us": 25781.4,
+          "rps": 2210.926384261534,
+          "utc": "2026-12-16T02:33:31Z",
+          "block": 8
+        },
+        {
+          "p50_us": 3089.4,
+          "p99_us": 27990.4,
+          "rps": 2102.7537325753356,
+          "utc": "2026-12-16T02:34:08Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 12341.6,
+        "p90": 19124.4,
+        "p99": 89291,
+        "mean": 14566.175151750595
+      },
+      "throughput_mb_per_s": 719.6145382339989,
+      "throughput_counts_both_directions": false,
+      "rps": 686.2779028263081,
+      "cpu_us_per_op": 4666.330792016704,
+      "rss_peak_mb": 130.44921875,
+      "system_cpu_percent": 92.919921875,
+      "system_cpu_busy_cores": 14.8671875,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 18,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 655394,
+          "window_resizes_by_receiver": 4
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 17,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 589816,
+          "window_resizes_by_receiver": 4
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.004,
+        "p50_ms": 0.999,
+        "p99_ms": 0.999,
+        "max_ms": 0.999
+      },
+      "ops": 51632,
+      "repetitions_detail": [
+        {
+          "p50_us": 24425.3,
+          "p99_us": 246716.5,
+          "rps": 275.0499565231793,
+          "utc": "2026-12-16T02:32:20Z",
+          "block": 8
+        },
+        {
+          "p50_us": 12341.6,
+          "p99_us": 89291,
+          "rps": 686.2779028263081,
+          "utc": "2026-12-16T02:32:55Z",
+          "block": 8
+        },
+        {
+          "p50_us": 12304.3,
+          "p99_us": 44905.6,
+          "rps": 759.3850316374935,
+          "utc": "2026-12-16T02:34:44Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 267.3,
+        "p90": 429.1,
+        "p99": 1629.1,
+        "mean": 331.22044964446457
+      },
+      "throughput_mb_per_s": 0.003014220864506357,
+      "throughput_counts_both_directions": false,
+      "rps": 3014.220864506357,
+      "cpu_us_per_op": 533.2339898481648,
+      "rss_peak_mb": 21.2109375,
+      "system_cpu_percent": 88.7890625,
+      "system_cpu_busy_cores": 14.20625,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 0.934,
+        "p50_ms": 0.93,
+        "p99_ms": 0.93,
+        "max_ms": 0.93
+      },
+      "ops": 254264,
+      "repetitions_detail": [
+        {
+          "p50_us": 255.4,
+          "p99_us": 1491.4,
+          "rps": 3209.0270757305357,
+          "utc": "2026-12-16T02:35:27Z",
+          "block": 9
+        },
+        {
+          "p50_us": 278,
+          "p99_us": 3365.6,
+          "rps": 2251.831044989382,
+          "utc": "2026-12-16T02:37:14Z",
+          "block": 9
+        },
+        {
+          "p50_us": 267.3,
+          "p99_us": 1629.1,
+          "rps": 3014.220864506357,
+          "utc": "2026-12-16T02:37:49Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 188.5,
+        "p90": 259.3,
+        "p99": 805.5,
+        "mean": 216.3309167811438
+      },
+      "throughput_mb_per_s": 0.004610328092927067,
+      "throughput_counts_both_directions": false,
+      "rps": 4610.328092927068,
+      "cpu_us_per_op": 344.4481599305907,
+      "rss_peak_mb": 110.06640625,
+      "system_cpu_percent": 81.728515625,
+      "system_cpu_busy_cores": 13.0765625,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 18.759,
+        "p50_ms": 18.739,
+        "p99_ms": 18.739,
+        "max_ms": 18.739
+      },
+      "shm_impl": "mono",
+      "ops": 378833,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 201.8,
+          "p99_us": 3035,
+          "rps": 2861.3911106116166,
+          "utc": "2026-12-16T02:36:03Z",
+          "block": 9
+        },
+        {
+          "p50_us": 179.6,
+          "p99_us": 524.1,
+          "rps": 5155.995797683926,
+          "utc": "2026-12-16T02:36:38Z",
+          "block": 9
+        },
+        {
+          "p50_us": 188.5,
+          "p99_us": 805.5,
+          "rps": 4610.328092927068,
+          "utc": "2026-12-16T02:38:24Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 577.3,
+        "p90": 1833.2,
+        "p99": 16801.3,
+        "mean": 1528.2140193067135
+      },
+      "throughput_mb_per_s": 0.006528389827046301,
+      "throughput_counts_both_directions": false,
+      "rps": 6528.389827046301,
+      "cpu_us_per_op": 266.191184424013,
+      "rss_peak_mb": 26.9296875,
+      "system_cpu_percent": 99.29753813132135,
+      "system_cpu_busy_cores": 15.887606101011416,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 7.184,
+        "p50_ms": 5.637,
+        "p99_ms": 6.519,
+        "max_ms": 6.736
+      },
+      "ops": 655521,
+      "repetitions_detail": [
+        {
+          "p50_us": 577.3,
+          "p99_us": 16801.3,
+          "rps": 6528.389827046301,
+          "utc": "2026-12-16T02:39:00Z",
+          "block": 9
+        },
+        {
+          "p50_us": 592.8,
+          "p99_us": 23353.7,
+          "rps": 5849.473030644674,
+          "utc": "2026-12-16T02:40:48Z",
+          "block": 9
+        },
+        {
+          "p50_us": 511.5,
+          "p99_us": 10058.4,
+          "rps": 9454.01917836933,
+          "utc": "2026-12-16T02:41:23Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 245.8,
+        "p90": 946.8,
+        "p99": 4921.4,
+        "mean": 485.513480576111
+      },
+      "throughput_mb_per_s": 0.02054747353375526,
+      "throughput_counts_both_directions": false,
+      "rps": 20547.47353375526,
+      "cpu_us_per_op": 158.1710457609418,
+      "rss_peak_mb": 429.10546875,
+      "system_cpu_percent": 99.32656646496194,
+      "system_cpu_busy_cores": 15.89225063439391,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 77.563,
+        "p50_ms": 41.387,
+        "p99_ms": 71.087,
+        "max_ms": 77.407
+      },
+      "shm_impl": "mono",
+      "ops": 1737014,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 278.4,
+          "p99_us": 6666.8,
+          "rps": 14866.109717607413,
+          "utc": "2026-12-16T02:39:36Z",
+          "block": 9
+        },
+        {
+          "p50_us": 197.5,
+          "p99_us": 4921.4,
+          "rps": 20547.47353375526,
+          "utc": "2026-12-16T02:40:12Z",
+          "block": 9
+        },
+        {
+          "p50_us": 245.8,
+          "p99_us": 3260.9,
+          "rps": 22457.514626691023,
+          "utc": "2026-12-16T02:42:00Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 200.4,
+        "p90": 338.3,
+        "p99": 2421.8,
+        "mean": 327.1833295090744
+      },
+      "throughput_mb_per_s": 3.123915040194528,
+      "throughput_counts_both_directions": false,
+      "rps": 3050.6982814399685,
+      "cpu_us_per_op": 368.25564624512407,
+      "rss_peak_mb": 195.89453125,
+      "system_cpu_percent": 89.384765625,
+      "system_cpu_busy_cores": 14.3015625,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 18.056,
+        "p50_ms": 18.007,
+        "p99_ms": 18.007,
+        "max_ms": 18.007
+      },
+      "shm_impl": "mono",
+      "ops": 339248,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 200.7,
+          "p99_us": 2421.8,
+          "rps": 3050.6982814399685,
+          "utc": "2026-12-16T02:57:37Z",
+          "block": 10
+        },
+        {
+          "p50_us": 200.4,
+          "p99_us": 3081.2,
+          "rps": 2674.3267455751165,
+          "utc": "2026-12-16T02:59:23Z",
+          "block": 10
+        },
+        {
+          "p50_us": 167.5,
+          "p99_us": 416.4,
+          "rps": 5583.229983395343,
+          "utc": "2026-12-16T02:59:59Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 261.5,
+        "p90": 495.5,
+        "p99": 2610.6,
+        "mean": 392.30150772858264
+      },
+      "throughput_mb_per_s": 2.6051757489747476,
+      "throughput_counts_both_directions": false,
+      "rps": 2544.116942358152,
+      "cpu_us_per_op": 509.6443542048729,
+      "rss_peak_mb": 23.046875,
+      "system_cpu_percent": 91.76482071972409,
+      "system_cpu_busy_cores": 14.682371315155853,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 0.903,
+        "p50_ms": 0.898,
+        "p99_ms": 0.898,
+        "max_ms": 0.898
+      },
+      "ops": 265065,
+      "repetitions_detail": [
+        {
+          "p50_us": 203.7,
+          "p99_us": 599,
+          "rps": 4498.206269125614,
+          "utc": "2026-12-16T02:58:12Z",
+          "block": 10
+        },
+        {
+          "p50_us": 261.5,
+          "p99_us": 2610.6,
+          "rps": 2544.116942358152,
+          "utc": "2026-12-16T02:58:48Z",
+          "block": 10
+        },
+        {
+          "p50_us": 268.2,
+          "p99_us": 4773.3,
+          "rps": 1792.0293521465335,
+          "utc": "2026-12-16T03:00:34Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 315.6,
+        "p90": 1496.8,
+        "p99": 9948,
+        "mean": 862.3717982220099
+      },
+      "throughput_mb_per_s": 11.859737829388179,
+      "throughput_counts_both_directions": false,
+      "rps": 11581.775224011893,
+      "cpu_us_per_op": 189.67410229918468,
+      "rss_peak_mb": 1050.546875,
+      "system_cpu_percent": 99.55742132838687,
+      "system_cpu_busy_cores": 15.929187412541898,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 65.839,
+        "p50_ms": 46.274,
+        "p99_ms": 59.107,
+        "max_ms": 65.003
+      },
+      "shm_impl": "mono",
+      "ops": 1826328,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 315.6,
+          "p99_us": 9948,
+          "rps": 11581.775224011893,
+          "utc": "2026-12-16T03:01:13Z",
+          "block": 10
+        },
+        {
+          "p50_us": 433.2,
+          "p99_us": 23561.2,
+          "rps": 5775.479012534119,
+          "utc": "2026-12-16T03:03:02Z",
+          "block": 10
+        },
+        {
+          "p50_us": 165.6,
+          "p99_us": 1261.9,
+          "rps": 43519.27186469014,
+          "utc": "2026-12-16T03:03:40Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 506,
+        "p90": 1532.4,
+        "p99": 7427.4,
+        "mean": 921.9706740888446
+      },
+      "throughput_mb_per_s": 11.089808682784662,
+      "throughput_counts_both_directions": false,
+      "rps": 10829.891291781896,
+      "cpu_us_per_op": 291.14906832298135,
+      "rss_peak_mb": 42.55859375,
+      "system_cpu_percent": 98.857421875,
+      "system_cpu_busy_cores": 15.8171875,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 3.788,
+        "p50_ms": 2.068,
+        "p99_ms": 3.597,
+        "max_ms": 3.676
+      },
+      "ops": 1247206,
+      "repetitions_detail": [
+        {
+          "p50_us": 338.7,
+          "p99_us": 1825.5,
+          "rps": 22422.380925700498,
+          "utc": "2026-12-16T03:01:49Z",
+          "block": 10
+        },
+        {
+          "p50_us": 556.4,
+          "p99_us": 11588.8,
+          "rps": 8316.037829691077,
+          "utc": "2026-12-16T03:02:24Z",
+          "block": 10
+        },
+        {
+          "p50_us": 506,
+          "p99_us": 7427.4,
+          "rps": 10829.891291781896,
+          "utc": "2026-12-16T03:04:16Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 402.5,
+        "p90": 820.5,
+        "p99": 1494.9,
+        "mean": 497.73675219356556
+      },
+      "throughput_mb_per_s": 131.4551830331138,
+      "throughput_counts_both_directions": false,
+      "rps": 2005.8469090746123,
+      "cpu_us_per_op": 1353.5815773730392,
+      "rss_peak_mb": 21.65625,
+      "system_cpu_percent": 75.28645833333334,
+      "system_cpu_busy_cores": 12.045833333333334,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.445,
+        "p50_ms": 1.428,
+        "p99_ms": 1.428,
+        "max_ms": 1.428
+      },
+      "ops": 169220,
+      "repetitions_detail": [
+        {
+          "p50_us": 425.7,
+          "p99_us": 3434.3,
+          "rps": 1570.4672452881541,
+          "utc": "2026-12-16T03:05:06Z",
+          "block": 11
+        },
+        {
+          "p50_us": 393.4,
+          "p99_us": 1402.6,
+          "rps": 2064.2347908229576,
+          "utc": "2026-12-16T03:06:53Z",
+          "block": 11
+        },
+        {
+          "p50_us": 402.5,
+          "p99_us": 1494.9,
+          "rps": 2005.8469090746123,
+          "utc": "2026-12-16T03:07:28Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 238.5,
+        "p90": 572.9,
+        "p99": 2409.1,
+        "mean": 373.44075530586764
+      },
+      "throughput_mb_per_s": 174.98068021522374,
+      "throughput_counts_both_directions": false,
+      "rps": 2669.993289416866,
+      "cpu_us_per_op": 613.5978392781765,
+      "rss_peak_mb": 191.86328125,
+      "system_cpu_percent": 87.86458333333333,
+      "system_cpu_busy_cores": 14.058333333333332,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 20.617,
+        "p50_ms": 20.611,
+        "p99_ms": 20.611,
+        "max_ms": 20.611
+      },
+      "shm_impl": "mono",
+      "ops": 261869,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 216.1,
+          "p99_us": 1356.7,
+          "rps": 3532.028058838099,
+          "utc": "2026-12-16T03:05:42Z",
+          "block": 11
+        },
+        {
+          "p50_us": 240.9,
+          "p99_us": 2856.4,
+          "rps": 2526.9301241320754,
+          "utc": "2026-12-16T03:06:17Z",
+          "block": 11
+        },
+        {
+          "p50_us": 238.5,
+          "p99_us": 2409.1,
+          "rps": 2669.993289416866,
+          "utc": "2026-12-16T03:08:04Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1277.6,
+        "p90": 2824.9,
+        "p99": 8491.1,
+        "mean": 1538.0378608569533
+      },
+      "throughput_mb_per_s": 424.7208816097027,
+      "throughput_counts_both_directions": false,
+      "rps": 6480.726342921489,
+      "cpu_us_per_op": 802.9084474000938,
+      "rss_peak_mb": 67.01171875,
+      "system_cpu_percent": 91.9140625,
+      "system_cpu_busy_cores": 14.70625,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 6.952,
+        "p50_ms": 5.152,
+        "p99_ms": 6.106,
+        "max_ms": 6.794
+      },
+      "ops": 490728,
+      "repetitions_detail": [
+        {
+          "p50_us": 1277.6,
+          "p99_us": 6190.1,
+          "rps": 6480.726342921489,
+          "utc": "2026-12-16T03:08:39Z",
+          "block": 11
+        },
+        {
+          "p50_us": 1167.5,
+          "p99_us": 8491.1,
+          "rps": 6535.940261658004,
+          "utc": "2026-12-16T03:10:33Z",
+          "block": 11
+        },
+        {
+          "p50_us": 1625.9,
+          "p99_us": 26238.1,
+          "rps": 3340.1104913256836,
+          "utc": "2026-12-16T03:11:09Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 571.2,
+        "p90": 2331.9,
+        "p99": 11935,
+        "mean": 1351.8559510903933
+      },
+      "throughput_mb_per_s": 483.59767711269114,
+      "throughput_counts_both_directions": false,
+      "rps": 7379.1149461775385,
+      "cpu_us_per_op": 377.024725820731,
+      "rss_peak_mb": 1473.77734375,
+      "system_cpu_percent": 98.44807391983342,
+      "system_cpu_busy_cores": 15.751691827173348,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 47.581,
+        "p50_ms": 28.533,
+        "p99_ms": 36.968,
+        "max_ms": 47.331
+      },
+      "shm_impl": "mono",
+      "ops": 785799,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 387.1,
+          "p99_us": 6102.6,
+          "rps": 13009.577817586316,
+          "utc": "2026-12-16T03:09:18Z",
+          "block": 11
+        },
+        {
+          "p50_us": 571.2,
+          "p99_us": 11935,
+          "rps": 7379.1149461775385,
+          "utc": "2026-12-16T03:09:57Z",
+          "block": 11
+        },
+        {
+          "p50_us": 618.6,
+          "p99_us": 17207.5,
+          "rps": 5785.656583896708,
+          "utc": "2026-12-16T03:11:50Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1049.5,
+        "p90": 3029.7,
+        "p99": 23122.8,
+        "mean": 2205.4524867569157
+      },
+      "throughput_mb_per_s": 475.0061202646629,
+      "throughput_counts_both_directions": false,
+      "rps": 453.0011370321874,
+      "cpu_us_per_op": 2870.4844761624486,
+      "rss_peak_mb": 256.6171875,
+      "system_cpu_percent": 96.46158854166667,
+      "system_cpu_busy_cores": 15.433854166666668,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 17.257,
+        "p50_ms": 17.24,
+        "p99_ms": 17.24,
+        "max_ms": 17.24
+      },
+      "shm_impl": "mono",
+      "ops": 49268,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 1290.1,
+          "p99_us": 39577.7,
+          "rps": 271.33368599718517,
+          "utc": "2026-12-16T03:27:28Z",
+          "block": 12
+        },
+        {
+          "p50_us": 1049.5,
+          "p99_us": 23122.8,
+          "rps": 453.0011370321874,
+          "utc": "2026-12-16T03:29:15Z",
+          "block": 12
+        },
+        {
+          "p50_us": 842.5,
+          "p99_us": 5129.9,
+          "rps": 917.6218967057607,
+          "utc": "2026-12-16T03:29:50Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 4114.3,
+        "p90": 6748.2,
+        "p99": 25736.7,
+        "mean": 5399.875355535553
+      },
+      "throughput_mb_per_s": 194.14721010596406,
+      "throughput_counts_both_directions": false,
+      "rps": 185.15320787998587,
+      "cpu_us_per_op": 9114.02281532501,
+      "rss_peak_mb": 37.66796875,
+      "system_cpu_percent": 87.48047891723061,
+      "system_cpu_busy_cores": 13.996876626756897,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 16,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 1081344,
+          "window_resizes_by_receiver": 6
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 21,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 229374,
+          "window_resizes_by_receiver": 2
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.287,
+        "p50_ms": 1.211,
+        "p99_ms": 1.211,
+        "max_ms": 1.211
+      },
+      "ops": 17736,
+      "repetitions_detail": [
+        {
+          "p50_us": 4427,
+          "p99_us": 29140.2,
+          "rps": 173.67053580429186,
+          "utc": "2026-12-16T03:28:04Z",
+          "block": 12
+        },
+        {
+          "p50_us": 3963.8,
+          "p99_us": 11512.1,
+          "rps": 232.29611058878837,
+          "utc": "2026-12-16T03:28:39Z",
+          "block": 12
+        },
+        {
+          "p50_us": 4114.3,
+          "p99_us": 25736.7,
+          "rps": 185.15320787998587,
+          "utc": "2026-12-16T03:30:26Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 4021.3,
+        "p90": 10651.4,
+        "p99": 69469.6,
+        "mean": 7671.282002720251
+      },
+      "throughput_mb_per_s": 1361.7622327057607,
+      "throughput_counts_both_directions": false,
+      "rps": 1298.677666383515,
+      "cpu_us_per_op": 1889.8202325044267,
+      "rss_peak_mb": 1749.64453125,
+      "system_cpu_percent": 98.90681936491411,
+      "system_cpu_busy_cores": 15.825091098386258,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 94.921,
+        "p50_ms": 44.144,
+        "p99_ms": 94.469,
+        "max_ms": 94.756
+      },
+      "shm_impl": "mono",
+      "ops": 110819,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 4021.3,
+          "p99_us": 59752.3,
+          "rps": 1385.3376473346123,
+          "utc": "2026-12-16T03:31:02Z",
+          "block": 12
+        },
+        {
+          "p50_us": 4529.2,
+          "p99_us": 103927.1,
+          "rps": 974.6877429511607,
+          "utc": "2026-12-16T03:32:56Z",
+          "block": 12
+        },
+        {
+          "p50_us": 3995.3,
+          "p99_us": 69469.6,
+          "rps": 1298.677666383515,
+          "utc": "2026-12-16T03:33:37Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 11075.3,
+        "p90": 24138.2,
+        "p99": 86958.4,
+        "mean": 15223.58759662507
+      },
+      "throughput_mb_per_s": 687.7857760384308,
+      "throughput_counts_both_directions": false,
+      "rps": 655.9236297973927,
+      "cpu_us_per_op": 5395.545767183305,
+      "rss_peak_mb": 164.58203125,
+      "system_cpu_percent": 99.43064182194618,
+      "system_cpu_busy_cores": 15.90890269151139,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 21,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 360444,
+          "window_resizes_by_receiver": 3
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 18,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 524284,
+          "window_resizes_by_receiver": 3
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 2.8,
+        "p50_ms": 1.992,
+        "p99_ms": 2.714,
+        "max_ms": 2.721
+      },
+      "ops": 55704,
+      "repetitions_detail": [
+        {
+          "p50_us": 9800.8,
+          "p99_us": 86958.4,
+          "rps": 707.4809412010213,
+          "utc": "2026-12-16T03:31:40Z",
+          "block": 12
+        },
+        {
+          "p50_us": 11075.3,
+          "p99_us": 74501.9,
+          "rps": 655.9236297973927,
+          "utc": "2026-12-16T03:32:15Z",
+          "block": 12
+        },
+        {
+          "p50_us": 14723.4,
+          "p99_us": 103323,
+          "rps": 487.90882907177445,
+          "utc": "2026-12-16T03:34:13Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 197,
+        "p90": 596.5,
+        "p99": 4142.9,
+        "mean": 400.1311496879552
+      },
+      "throughput_mb_per_s": 0.002494230984628655,
+      "throughput_counts_both_directions": false,
+      "rps": 2494.2309846286553,
+      "cpu_us_per_op": 264.39193610855136,
+      "rss_peak_mb": 20.13671875,
+      "system_cpu_percent": 97.98177083333334,
+      "system_cpu_busy_cores": 15.677083333333336,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 2.043,
+        "p50_ms": 2.033,
+        "p99_ms": 2.033,
+        "max_ms": 2.033
+      },
+      "ops": 217591,
+      "repetitions_detail": [
+        {
+          "p50_us": 198.8,
+          "p99_us": 3939,
+          "rps": 2261.181698385382,
+          "utc": "2026-12-16T03:35:03Z",
+          "block": 13
+        },
+        {
+          "p50_us": 196,
+          "p99_us": 4142.9,
+          "rps": 2494.2309846286553,
+          "utc": "2026-12-16T03:36:49Z",
+          "block": 13
+        },
+        {
+          "p50_us": 197,
+          "p99_us": 4158.5,
+          "rps": 2495.6166476858216,
+          "utc": "2026-12-16T03:37:25Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 96.8,
+        "p90": 188.3,
+        "p99": 1765.7,
+        "mean": 177.2908641389737
+      },
+      "throughput_mb_per_s": 0.005622101469029963,
+      "throughput_counts_both_directions": false,
+      "rps": 5622.1014690299635,
+      "cpu_us_per_op": 108.31646683806673,
+      "rss_peak_mb": 30.53515625,
+      "system_cpu_percent": 95.13020833333333,
+      "system_cpu_busy_cores": 15.220833333333333,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 22.833,
+        "p50_ms": 22.826,
+        "p99_ms": 22.826,
+        "max_ms": 22.826
+      },
+      "shm_impl": "mono",
+      "ops": 464639,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 96.8,
+          "p99_us": 3290.3,
+          "rps": 3162.7145944850745,
+          "utc": "2026-12-16T03:35:39Z",
+          "block": 13
+        },
+        {
+          "p50_us": 98.4,
+          "p99_us": 1765.7,
+          "rps": 5622.1014690299635,
+          "utc": "2026-12-16T03:36:14Z",
+          "block": 13
+        },
+        {
+          "p50_us": 95.3,
+          "p99_us": 1400,
+          "rps": 6702.845903726301,
+          "utc": "2026-12-16T03:38:00Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 343.8,
+        "p90": 610.8,
+        "p99": 1827.9,
+        "mean": 416.6484815066169
+      },
+      "throughput_mb_per_s": 0.023968157084619218,
+      "throughput_counts_both_directions": false,
+      "rps": 23968.15708461922,
+      "cpu_us_per_op": 144.11015369895475,
+      "rss_peak_mb": 36.68359375,
+      "system_cpu_percent": 98.30403645833333,
+      "system_cpu_busy_cores": 15.728645833333333,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 12,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 10,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 4.089,
+        "p50_ms": 3.035,
+        "p99_ms": 3.705,
+        "max_ms": 3.939
+      },
+      "ops": 2114923,
+      "repetitions_detail": [
+        {
+          "p50_us": 346.6,
+          "p99_us": 2422.7,
+          "rps": 21843.149784932255,
+          "utc": "2026-12-16T03:38:36Z",
+          "block": 13
+        },
+        {
+          "p50_us": 343.8,
+          "p99_us": 1827.9,
+          "rps": 23968.15708461922,
+          "utc": "2026-12-16T03:40:23Z",
+          "block": 13
+        },
+        {
+          "p50_us": 337.6,
+          "p99_us": 1703.3,
+          "rps": 24684.338083230257,
+          "utc": "2026-12-16T03:40:58Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 52,
+        "p90": 140.4,
+        "p99": 838.2,
+        "mean": 94.50517936199368
+      },
+      "throughput_mb_per_s": 0.10539982661740205,
+      "throughput_counts_both_directions": false,
+      "rps": 105399.82661740205,
+      "cpu_us_per_op": 42.66885858594483,
+      "rss_peak_mb": 234.46484375,
+      "system_cpu_percent": 99.6875,
+      "system_cpu_busy_cores": 15.95,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 34.983,
+        "p50_ms": 26.559,
+        "p99_ms": 34.394,
+        "max_ms": 34.878
+      },
+      "shm_impl": "mono",
+      "ops": 8748578,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 63,
+          "p99_us": 1925.1,
+          "rps": 60006.24282257153,
+          "utc": "2026-12-16T03:39:12Z",
+          "block": 13
+        },
+        {
+          "p50_us": 50.1,
+          "p99_us": 838.2,
+          "rps": 105399.82661740205,
+          "utc": "2026-12-16T03:39:47Z",
+          "block": 13
+        },
+        {
+          "p50_us": 52,
+          "p99_us": 518.6,
+          "rps": 126201.49071527644,
+          "utc": "2026-12-16T03:41:34Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 104.6,
+        "p90": 144,
+        "p99": 382.8,
+        "mean": 116.92373963061512
+      },
+      "throughput_mb_per_s": 8.723052238689478,
+      "throughput_counts_both_directions": false,
+      "rps": 8518.605701845194,
+      "cpu_us_per_op": 143.15887746801747,
+      "rss_peak_mb": 152.59765625,
+      "system_cpu_percent": 76.53971354166667,
+      "system_cpu_busy_cores": 12.246354166666668,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 14.09,
+        "p50_ms": 14.084,
+        "p99_ms": 14.084,
+        "max_ms": 14.084
+      },
+      "shm_impl": "mono",
+      "ops": 736705,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 107.5,
+          "p99_us": 376.8,
+          "rps": 8518.605701845194,
+          "utc": "2026-12-16T03:57:01Z",
+          "block": 14
+        },
+        {
+          "p50_us": 99.4,
+          "p99_us": 382.8,
+          "rps": 9015.234796817005,
+          "utc": "2026-12-16T03:58:47Z",
+          "block": 14
+        },
+        {
+          "p50_us": 104.6,
+          "p99_us": 1017.6,
+          "rps": 7022.751050100196,
+          "utc": "2026-12-16T03:59:22Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 180.9,
+        "p90": 252.1,
+        "p99": 696.4,
+        "mean": 204.0722030963467
+      },
+      "throughput_mb_per_s": 5.006927838220445,
+      "throughput_counts_both_directions": false,
+      "rps": 4889.577967012154,
+      "cpu_us_per_op": 304.8541472094022,
+      "rss_peak_mb": 22.06640625,
+      "system_cpu_percent": 78.27473958333333,
+      "system_cpu_busy_cores": 12.523958333333333,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 2,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 0.969,
+        "p50_ms": 0.964,
+        "p99_ms": 0.964,
+        "max_ms": 0.964
+      },
+      "ops": 431790,
+      "repetitions_detail": [
+        {
+          "p50_us": 180.9,
+          "p99_us": 696.4,
+          "rps": 4889.577967012154,
+          "utc": "2026-12-16T03:57:36Z",
+          "block": 14
+        },
+        {
+          "p50_us": 178.9,
+          "p99_us": 560.6,
+          "rps": 5106.700820671442,
+          "utc": "2026-12-16T03:58:11Z",
+          "block": 14
+        },
+        {
+          "p50_us": 182.3,
+          "p99_us": 1180.1,
+          "rps": 4396.596387268359,
+          "utc": "2026-12-16T03:59:57Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 75.9,
+        "p90": 304.7,
+        "p99": 2416.3,
+        "mean": 213.7828999686449
+      },
+      "throughput_mb_per_s": 47.75005287351822,
+      "throughput_counts_both_directions": false,
+      "rps": 46630.91100929514,
+      "cpu_us_per_op": 53.155027066097844,
+      "rss_peak_mb": 1336.203125,
+      "system_cpu_percent": 99.74321469202016,
+      "system_cpu_busy_cores": 15.958914350723227,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 48.302,
+        "p50_ms": 29.448,
+        "p99_ms": 43.275,
+        "max_ms": 48.11
+      },
+      "shm_impl": "mono",
+      "ops": 4934442,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 83.7,
+          "p99_us": 4063.3,
+          "rps": 33970.8351911829,
+          "utc": "2026-12-16T04:00:36Z",
+          "block": 14
+        },
+        {
+          "p50_us": 75.9,
+          "p99_us": 2416.3,
+          "rps": 46630.91100929514,
+          "utc": "2026-12-16T04:02:27Z",
+          "block": 14
+        },
+        {
+          "p50_us": 56.8,
+          "p99_us": 1099.5,
+          "rps": 83833.4542698962,
+          "utc": "2026-12-16T04:03:08Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1024,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 314.4,
+        "p90": 577.8,
+        "p99": 2043.2,
+        "mean": 408.71586540626015
+      },
+      "throughput_mb_per_s": 25.016508457951883,
+      "throughput_counts_both_directions": false,
+      "rps": 24430.184040968634,
+      "cpu_us_per_op": 151.3703783538952,
+      "rss_peak_mb": 37.01953125,
+      "system_cpu_percent": 98.56133841096248,
+      "system_cpu_busy_cores": 15.769814145753996,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1038,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 3,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 1035,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 65535,
+          "window_resizes_by_receiver": 0
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 4.817,
+        "p50_ms": 2.843,
+        "p99_ms": 4.335,
+        "max_ms": 4.792
+      },
+      "ops": 2114181,
+      "repetitions_detail": [
+        {
+          "p50_us": 359.5,
+          "p99_us": 5174.5,
+          "rps": 16205.690576144976,
+          "utc": "2026-12-16T04:01:12Z",
+          "block": 14
+        },
+        {
+          "p50_us": 280.8,
+          "p99_us": 1426.8,
+          "rps": 29832.46005554909,
+          "utc": "2026-12-16T04:01:47Z",
+          "block": 14
+        },
+        {
+          "p50_us": 314.4,
+          "p99_us": 2043.2,
+          "rps": 24430.184040968634,
+          "utc": "2026-12-16T04:03:44Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 331.1,
+        "p90": 713.7,
+        "p99": 2410.4,
+        "mean": 468.6417248286438
+      },
+      "throughput_mb_per_s": 139.59398633286196,
+      "throughput_counts_both_directions": false,
+      "rps": 2130.0351918466486,
+      "cpu_us_per_op": 955.6540337874028,
+      "rss_peak_mb": 25.3828125,
+      "system_cpu_percent": 90.47712035409751,
+      "system_cpu_busy_cores": 14.476339256655601,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 0.92,
+        "p50_ms": 0.902,
+        "p99_ms": 0.902,
+        "max_ms": 0.902
+      },
+      "ops": 195965,
+      "repetitions_detail": [
+        {
+          "p50_us": 331.1,
+          "p99_us": 1840.3,
+          "rps": 2302.607889516154,
+          "utc": "2026-12-16T04:04:31Z",
+          "block": 15
+        },
+        {
+          "p50_us": 322.7,
+          "p99_us": 2455.5,
+          "rps": 2099.4289749184704,
+          "utc": "2026-12-16T04:06:18Z",
+          "block": 15
+        },
+        {
+          "p50_us": 338.5,
+          "p99_us": 2410.4,
+          "rps": 2130.0351918466486,
+          "utc": "2026-12-16T04:06:53Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 141.2,
+        "p90": 354.7,
+        "p99": 1535.7,
+        "mean": 234.42205155948628
+      },
+      "throughput_mb_per_s": 278.613266140586,
+      "throughput_counts_both_directions": false,
+      "rps": 4251.3010580533755,
+      "cpu_us_per_op": 327.5881670351727,
+      "rss_peak_mb": 151.1953125,
+      "system_cpu_percent": 88.38216145833333,
+      "system_cpu_busy_cores": 14.141145833333333,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 16.541,
+        "p50_ms": 16.519,
+        "p99_ms": 16.519,
+        "max_ms": 16.519
+      },
+      "shm_impl": "mono",
+      "ops": 408967,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 134.4,
+          "p99_us": 697.2,
+          "rps": 5732.6391575897405,
+          "utc": "2026-12-16T04:05:07Z",
+          "block": 15
+        },
+        {
+          "p50_us": 144.3,
+          "p99_us": 2052.8,
+          "rps": 3648.0993573679852,
+          "utc": "2026-12-16T04:05:42Z",
+          "block": 15
+        },
+        {
+          "p50_us": 141.2,
+          "p99_us": 1535.7,
+          "rps": 4251.3010580533755,
+          "utc": "2026-12-16T04:07:28Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 762.1,
+        "p90": 2355.8,
+        "p99": 7538.4,
+        "mean": 1251.7145159600548
+      },
+      "throughput_mb_per_s": 521.2519326472492,
+      "throughput_counts_both_directions": false,
+      "rps": 7953.673288684832,
+      "cpu_us_per_op": 508.13055445883833,
+      "rss_peak_mb": 58.68359375,
+      "system_cpu_percent": 97.98177083333334,
+      "system_cpu_busy_cores": 15.677083333333336,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 4,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 9.4,
+        "p50_ms": 3.763,
+        "p99_ms": 6.836,
+        "max_ms": 7.36
+      },
+      "ops": 704478,
+      "repetitions_detail": [
+        {
+          "p50_us": 703.9,
+          "p99_us": 6486.1,
+          "rps": 8948.8092930237,
+          "utc": "2026-12-16T04:08:04Z",
+          "block": 15
+        },
+        {
+          "p50_us": 762.1,
+          "p99_us": 7538.4,
+          "rps": 7953.673288684832,
+          "utc": "2026-12-16T04:09:55Z",
+          "block": 15
+        },
+        {
+          "p50_us": 862.5,
+          "p99_us": 10416.3,
+          "rps": 6578.860639120413,
+          "utc": "2026-12-16T04:10:31Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 191.4,
+        "p90": 950,
+        "p99": 2873.3,
+        "mean": 420.806723578074
+      },
+      "throughput_mb_per_s": 1546.5876784740606,
+      "throughput_counts_both_directions": false,
+      "rps": 23599.05515249726,
+      "cpu_us_per_op": 163.0651480479856,
+      "rss_peak_mb": 1366.8828125,
+      "system_cpu_percent": 94.68098958333333,
+      "system_cpu_busy_cores": 15.148958333333333,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 36.522,
+        "p50_ms": 26.767,
+        "p99_ms": 33.13,
+        "max_ms": 36.415
+      },
+      "shm_impl": "mono",
+      "ops": 2059171,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 191.4,
+          "p99_us": 2591.4,
+          "rps": 24029.07018615636,
+          "utc": "2026-12-16T04:08:42Z",
+          "block": 15
+        },
+        {
+          "p50_us": 208.5,
+          "p99_us": 3526.8,
+          "rps": 21003.390901663854,
+          "utc": "2026-12-16T04:09:20Z",
+          "block": 15
+        },
+        {
+          "p50_us": 186.7,
+          "p99_us": 2873.3,
+          "rps": 23599.05515249726,
+          "utc": "2026-12-16T04:11:09Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 577.5,
+        "p90": 1087.2,
+        "p99": 3884.9,
+        "mean": 741.577225883169
+      },
+      "throughput_mb_per_s": 1410.8607441685465,
+      "throughput_counts_both_directions": false,
+      "rps": 1345.5016557393517,
+      "cpu_us_per_op": 1694.8587432483496,
+      "rss_peak_mb": 171.87109375,
+      "system_cpu_percent": 75.234375,
+      "system_cpu_busy_cores": 12.0375,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 17.2,
+        "p50_ms": 17.191,
+        "p99_ms": 17.191,
+        "max_ms": 17.191
+      },
+      "shm_impl": "mono",
+      "ops": 117160,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 577.5,
+          "p99_us": 3884.9,
+          "rps": 1345.5016557393517,
+          "utc": "2026-12-16T04:26:40Z",
+          "block": 16
+        },
+        {
+          "p50_us": 564.1,
+          "p99_us": 2512.5,
+          "rps": 1499.601411817947,
+          "utc": "2026-12-16T04:28:26Z",
+          "block": 16
+        },
+        {
+          "p50_us": 665.6,
+          "p99_us": 6022.5,
+          "rps": 1060.062557922853,
+          "utc": "2026-12-16T04:29:02Z",
+          "block": 16
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3316.4,
+        "p90": 5973.6,
+        "p99": 21312.1,
+        "mean": 3991.1991083311154
+      },
+      "throughput_mb_per_s": 262.63079670229854,
+      "throughput_counts_both_directions": false,
+      "rps": 250.4642455122934,
+      "cpu_us_per_op": 7596.566857569721,
+      "rss_peak_mb": 37.41015625,
+      "system_cpu_percent": 88.04333680374805,
+      "system_cpu_busy_cores": 14.086933888599688,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 21,
+          "connection_window": 81919,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 393216,
+          "window_resizes_by_receiver": 3
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 29,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.155,
+        "p50_ms": 1.152,
+        "p99_ms": 1.152,
+        "max_ms": 1.152
+      },
+      "ops": 20698,
+      "repetitions_detail": [
+        {
+          "p50_us": 4690.4,
+          "p99_us": 27097.2,
+          "rps": 171.7181505868523,
+          "utc": "2026-12-16T04:27:16Z",
+          "block": 16
+        },
+        {
+          "p50_us": 3316.4,
+          "p99_us": 10358.1,
+          "rps": 267.72678116657556,
+          "utc": "2026-12-16T04:27:51Z",
+          "block": 16
+        },
+        {
+          "p50_us": 2955.5,
+          "p99_us": 21312.1,
+          "rps": 250.4642455122934,
+          "utc": "2026-12-16T04:29:37Z",
+          "block": 16
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2051.5,
+        "p90": 4382.7,
+        "p99": 14087.2,
+        "mean": 2721.802443733451
+      },
+      "throughput_mb_per_s": 3797.7950993043632,
+      "throughput_counts_both_directions": false,
+      "rps": 3621.859645180095,
+      "cpu_us_per_op": 1220.574098372606,
+      "rss_peak_mb": 1478.328125,
+      "system_cpu_percent": 96.19140625,
+      "system_cpu_busy_cores": 15.390625,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16777215,
+      "http2": {
+        "client_to_server": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        },
+        "hpack_dynamic_table": 4096,
+        "in_shm_h2_profile": true,
+        "max_concurrent_streams_per_connection": 1,
+        "notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+        "server_to_client": {
+          "connection_window": 2147483647,
+          "max_frame": 16777215,
+          "stream_window": 33554432
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 88.29,
+        "p50_ms": 46.589,
+        "p99_ms": 75.119,
+        "max_ms": 87.691
+      },
+      "shm_impl": "mono",
+      "ops": 263242,
+      "wake": {
+        "client_eventfd_wait_calls": 0,
+        "client_eventfd_wake_calls": 0,
+        "configured": "windows-named-event",
+        "server_eventfd_wait_calls": 0,
+        "server_eventfd_wake_calls": 0,
+        "spin_iterations": 0
+      },
+      "repetitions_detail": [
+        {
+          "p50_us": 2021.4,
+          "p99_us": 12275,
+          "rps": 3658.070309213971,
+          "utc": "2026-12-16T04:30:13Z",
+          "block": 16
+        },
+        {
+          "p50_us": 2051.5,
+          "p99_us": 14087.2,
+          "rps": 3621.859645180095,
+          "utc": "2026-12-16T04:32:00Z",
+          "block": 16
+        },
+        {
+          "p50_us": 2468.3,
+          "p99_us": 73290.9,
+          "rps": 1489.9158003039017,
+          "utc": "2026-12-16T04:32:40Z",
+          "block": 16
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "default",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 8364.6,
+        "p90": 22794.5,
+        "p99": 115600,
+        "mean": 14231.278983099128
+      },
+      "throughput_mb_per_s": 736.1126723259043,
+      "throughput_counts_both_directions": false,
+      "rps": 702.0117495783848,
+      "cpu_us_per_op": 4682.159134067603,
+      "rss_peak_mb": 204.8828125,
+      "system_cpu_percent": 99.67447916666666,
+      "system_cpu_busy_cores": 15.947916666666664,
+      "ring_bytes": 0,
+      "stream_window_bytes": 65535,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "client_to_server": {
+          "bdp_pings_sent_by_receiver": 16,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": true,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 589824,
+          "window_resizes_by_receiver": 4
+        },
+        "hpack_dynamic_table": 4096,
+        "hpack_dynamic_table_server_to_client": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "notes": "Read back from the wire: a passive HTTP/2 frame parser on a probe connection dialled with the cell's exact options (SETTINGS each side advertised, the first connection WINDOW_UPDATE, the largest DATA frame each side sent). grpc-go sends 16 KiB DATA frames and its server advertises SETTINGS_MAX_FRAME_SIZE=16384; neither is configurable. max_concurrent_streams_per_connection null = the server advertised no limit (grpc-go default).",
+        "server_to_client": {
+          "bdp_pings_sent_by_receiver": 28,
+          "connection_window": 65535,
+          "dynamic_window_sizing": true,
+          "largest_data_frame_sent": 16384,
+          "max_frame": 16384,
+          "max_frame_advertised": false,
+          "stream_window": 65535,
+          "stream_window_advertised": false,
+          "stream_window_grows_to": 131070,
+          "window_resizes_by_receiver": 1
+        }
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 5.459,
+        "p50_ms": 3.809,
+        "p99_ms": 4.86,
+        "max_ms": 5.229
+      },
+      "ops": 58153,
+      "repetitions_detail": [
+        {
+          "p50_us": 8364.6,
+          "p99_us": 115600,
+          "rps": 702.0117495783848,
+          "utc": "2026-12-16T04:30:49Z",
+          "block": 16
+        },
+        {
+          "p50_us": 8053.2,
+          "p99_us": 90223.1,
+          "rps": 791.1353749512069,
+          "utc": "2026-12-16T04:31:24Z",
+          "block": 16
+        },
+        {
+          "p50_us": 11131.8,
+          "p99_us": 183155.7,
+          "rps": 441.8252934570211,
+          "utc": "2026-12-16T04:33:16Z",
+          "block": 16
+        }
+      ]
+    }
+  ],
+  "complete": false,
+  "blocks_started_utc": [
+    "2026-12-16T00:38:52Z",
+    "2026-12-16T01:00:34Z",
+    "2026-12-16T01:07:50Z",
+    "2026-12-16T01:29:32Z",
+    "2026-12-16T01:36:46Z",
+    "2026-12-16T01:58:30Z",
+    "2026-12-16T02:05:45Z",
+    "2026-12-16T02:27:36Z",
+    "2026-12-16T02:34:52Z",
+    "2026-12-16T02:57:02Z",
+    "2026-12-16T03:04:31Z",
+    "2026-12-16T03:26:52Z",
+    "2026-12-16T03:34:27Z",
+    "2026-12-16T03:56:25Z",
+    "2026-12-16T04:03:56Z",
+    "2026-12-16T04:26:05Z"
+  ],
+  "skipped": [],
+  "remeasured": [],
+  "shm_impl": "mono",
+  "impl_dirty": false,
+  "host_kind": "vm",
+  "host_note": "Azure VM, AMD EPYC 7763, 8 physical / 16 logical cores, 64 GB, Windows 11 26300; host otherwise idle",
+  "clock_resolution_ns": 100,
+  "leftover_segments": []
+}

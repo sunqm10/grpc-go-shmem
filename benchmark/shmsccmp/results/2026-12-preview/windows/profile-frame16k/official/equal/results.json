@@ -1,0 +1,5671 @@
+{
+  "schema": "grfc-g3-bench-v1",
+  "lang": "go",
+  "harness": "benchmark/benchmain (stock gRPC-Go harness; benchmark/benchmain/shmsc adds the plugin transport)",
+  "commit": "44c0df8827de6aaebfe0263290f4192da7a381d1",
+  "dirty": false,
+  "toolchain": "go1.27.4",
+  "os": "windows",
+  "arch": "amd64",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "cores": 8,
+  "threads": 16,
+  "arm": "equal",
+  "process_model": "in_process",
+  "started_utc": "2026-12-15T19:50:30Z",
+  "concurrency_models": {
+    "clients": "N ClientConns in one client process, each with its own connection and one call in flight; SHM single-stream on (shmsc.WithSingleStream); UDS one connection per ClientConn too",
+    "multiplexed": "one client, one ClientConn and connection, N concurrent calls; SHM single-stream off; neither SHM (data segment MaxStreams: none declared) nor grpc-go's UDS server limits streams per connection, so all N calls are concurrent streams"
+  },
+  "clients_ring_bytes_at_high_concurrency": 1048576,
+  "high_concurrency_rule": "concurrency \u003e= 100 runs payloads up to 65536 B only",
+  "max_message_bytes": 536870912,
+  "spin": {
+    "SHM_SPIN_ITERS": "",
+    "note": "spin_iterations is the transport's own report (shmsc.CurrentSettings); 0 = no spin, the default",
+    "spin_iterations": 0,
+    "wake_mechanism": "windows-named-event"
+  },
+  "system_cpu_method": "GetSystemTimes, busy percent of all logical CPUs over the measurement window",
+  "shm_profile": {
+    "description": "SHM DATA frames capped at 16 KiB, the HTTP/2 default SETTINGS_MAX_FRAME_SIZE and the only frame size grpc-go uses over UDS. OUTSIDE the SHM/H2-1 profile, which fixes the maximum frame payload at 2^24-1: a what-if answering whether SHM's larger frames explain the difference, not a deployable configuration.",
+    "env": {
+      "SHM_MAX_FRAME_SIZE": "16384"
+    },
+    "in_shm_h2_profile": false,
+    "name": "frame16k"
+  },
+  "runs": [
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 1143.5,
+        "p99": 2112.9,
+        "mean": 360.755
+      },
+      "throughput_mb_per_s": 45.357960354127904,
+      "throughput_counts_both_directions": false,
+      "rps": 2768.430197395502,
+      "cpu_us_per_op": 565.9944508984848,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 66.104,
+      "system_cpu_busy_cores": 10.57664,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.241,
+        "p50_ms": 1.241,
+        "p99_ms": 1.241,
+        "max_ms": 1.241
+      },
+      "ops": 254150,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2105.3,
+          "rps": 3004.98866309881,
+          "utc": "2026-12-15T19:51:05Z",
+          "block": 1
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2112.9,
+          "rps": 2768.430197395502,
+          "utc": "2026-12-15T19:52:51Z",
+          "block": 1
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2118.6,
+          "rps": 2696.5368593800385,
+          "utc": "2026-12-15T19:53:26Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2015.2,
+        "p99": 2099.8,
+        "mean": 250.823
+      },
+      "throughput_mb_per_s": 65.24838880202829,
+      "throughput_counts_both_directions": false,
+      "rps": 3982.445605592547,
+      "cpu_us_per_op": 457.4173869739978,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 76.311,
+      "system_cpu_busy_cores": 12.209760000000001,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 38.892,
+        "p50_ms": 38.892,
+        "p99_ms": 38.892,
+        "max_ms": 38.892
+      },
+      "shm_impl": "plugin",
+      "ops": 370461,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2113.2,
+          "rps": 3747.7443945805744,
+          "utc": "2026-12-15T19:51:41Z",
+          "block": 1
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2086.7,
+          "rps": 4616.747803285053,
+          "utc": "2026-12-15T19:52:16Z",
+          "block": 1
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2099.8,
+          "rps": 3982.445605592547,
+          "utc": "2026-12-15T19:54:02Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 600.5,
+        "p90": 1512.6,
+        "p99": 2828.8,
+        "mean": 721.472
+      },
+      "throughput_mb_per_s": 226.37408664982854,
+      "throughput_counts_both_directions": false,
+      "rps": 13816.777749623325,
+      "cpu_us_per_op": 276.35793419228105,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 86.759,
+      "system_cpu_busy_cores": 13.88144,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.798,
+        "p50_ms": 1.798,
+        "p99_ms": 1.798,
+        "max_ms": 1.798
+      },
+      "ops": 1226673,
+      "repetitions_detail": [
+        {
+          "p50_us": 600.5,
+          "p99_us": 2828.8,
+          "rps": 13816.777749623325,
+          "utc": "2026-12-15T19:54:37Z",
+          "block": 1
+        },
+        {
+          "p50_us": 605.3,
+          "p99_us": 3773.3,
+          "rps": 12702.742749917965,
+          "utc": "2026-12-15T19:56:24Z",
+          "block": 1
+        },
+        {
+          "p50_us": 597.8,
+          "p99_us": 2635.9,
+          "rps": 14296.891102842428,
+          "utc": "2026-12-15T19:56:59Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2023,
+        "p99": 4051.2,
+        "mean": 458.709
+      },
+      "throughput_mb_per_s": 356.41980416560403,
+      "throughput_counts_both_directions": false,
+      "rps": 21754.138437842044,
+      "cpu_us_per_op": 225.67563016978002,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 96.951,
+      "system_cpu_busy_cores": 15.51216,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 33.044,
+        "p50_ms": 33.044,
+        "p99_ms": 33.044,
+        "max_ms": 33.044
+      },
+      "shm_impl": "plugin",
+      "ops": 1970667,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 4051.2,
+          "rps": 21754.138437842044,
+          "utc": "2026-12-15T19:55:13Z",
+          "block": 1
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 3775.3,
+          "rps": 23062.327712502814,
+          "utc": "2026-12-15T19:55:49Z",
+          "block": 1
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 4053,
+          "rps": 20796.231764538017,
+          "utc": "2026-12-15T19:57:35Z",
+          "block": 1
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2018.4,
+        "p99": 2138.1,
+        "mean": 325.549
+      },
+      "throughput_mb_per_s": 200.81151964097506,
+      "throughput_counts_both_directions": false,
+      "rps": 3064.140619521714,
+      "cpu_us_per_op": 695.030776773069,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 73.883,
+      "system_cpu_busy_cores": 11.82128,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 27.819,
+        "p50_ms": 27.819,
+        "p99_ms": 27.819,
+        "max_ms": 27.819
+      },
+      "shm_impl": "plugin",
+      "ops": 279388,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2152.5,
+          "rps": 3064.140619521714,
+          "utc": "2026-12-15T19:58:17Z",
+          "block": 2
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2138.1,
+          "rps": 3059.1499762356802,
+          "utc": "2026-12-15T20:00:02Z",
+          "block": 2
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2128.3,
+          "rps": 3188.1628667662944,
+          "utc": "2026-12-15T20:00:38Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2019.7,
+        "p99": 2538.1,
+        "mean": 580.408
+      },
+      "throughput_mb_per_s": 112.69124879586437,
+      "throughput_counts_both_directions": false,
+      "rps": 1719.5319945658016,
+      "cpu_us_per_op": 1072.8976898329392,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 73.936,
+      "system_cpu_busy_cores": 11.82976,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.238,
+        "p50_ms": 1.238,
+        "p99_ms": 1.238,
+        "max_ms": 1.238
+      },
+      "ops": 157829,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2538.1,
+          "rps": 1691.7335519655653,
+          "utc": "2026-12-15T19:58:52Z",
+          "block": 2
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2517.8,
+          "rps": 1848.7078991194917,
+          "utc": "2026-12-15T19:59:27Z",
+          "block": 2
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2549.3,
+          "rps": 1719.5319945658016,
+          "utc": "2026-12-15T20:01:13Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 583.8,
+        "p90": 2058.2,
+        "p99": 6127.6,
+        "mean": 872.102
+      },
+      "throughput_mb_per_s": 750.2686091905173,
+      "throughput_counts_both_directions": false,
+      "rps": 11448.190447853352,
+      "cpu_us_per_op": 433.1343488404007,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 96.95,
+      "system_cpu_busy_cores": 15.512,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 34.148,
+        "p50_ms": 34.148,
+        "p99_ms": 34.148,
+        "max_ms": 34.148
+      },
+      "shm_impl": "plugin",
+      "ops": 1049173,
+      "repetitions_detail": [
+        {
+          "p50_us": 577.6,
+          "p99_us": 6049,
+          "rps": 12318.750890880305,
+          "utc": "2026-12-15T20:01:48Z",
+          "block": 2
+        },
+        {
+          "p50_us": 583.8,
+          "p99_us": 6127.6,
+          "rps": 11448.190447853352,
+          "utc": "2026-12-15T20:03:34Z",
+          "block": 2
+        },
+        {
+          "p50_us": 586.6,
+          "p99_us": 6250.6,
+          "rps": 11149.246643712617,
+          "utc": "2026-12-15T20:04:10Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1221.3,
+        "p90": 2549,
+        "p99": 5331,
+        "mean": 1439.814
+      },
+      "throughput_mb_per_s": 454.38054451692665,
+      "throughput_counts_both_directions": false,
+      "rps": 6933.296882887675,
+      "cpu_us_per_op": 574.1744619260768,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 82.248,
+      "system_cpu_busy_cores": 13.159680000000002,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.698,
+        "p50_ms": 1.698,
+        "p99_ms": 1.698,
+        "max_ms": 1.698
+      },
+      "ops": 625643,
+      "repetitions_detail": [
+        {
+          "p50_us": 1208.3,
+          "p99_us": 3711.7,
+          "rps": 7453.489607537249,
+          "utc": "2026-12-15T20:02:24Z",
+          "block": 2
+        },
+        {
+          "p50_us": 1315.5,
+          "p99_us": 5331,
+          "rps": 6443.241904245675,
+          "utc": "2026-12-15T20:02:59Z",
+          "block": 2
+        },
+        {
+          "p50_us": 1221.3,
+          "p99_us": 5577.9,
+          "rps": 6933.296882887675,
+          "utc": "2026-12-15T20:04:45Z",
+          "block": 2
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1165.3,
+        "p90": 2080.1,
+        "p99": 7319.9,
+        "mean": 1231.479
+      },
+      "throughput_mb_per_s": 212.68532292681806,
+      "throughput_counts_both_directions": false,
+      "rps": 811.330119807503,
+      "cpu_us_per_op": 2474.6186508894793,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 71.262,
+      "system_cpu_busy_cores": 11.40192,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.709,
+        "p50_ms": 1.709,
+        "p99_ms": 1.709,
+        "max_ms": 1.709
+      },
+      "ops": 72075,
+      "repetitions_detail": [
+        {
+          "p50_us": 1165.3,
+          "p99_us": 6145,
+          "rps": 811.330119807503,
+          "utc": "2026-12-15T20:19:50Z",
+          "block": 3
+        },
+        {
+          "p50_us": 1170.9,
+          "p99_us": 9228.2,
+          "rps": 762.6096345072112,
+          "utc": "2026-12-15T20:21:36Z",
+          "block": 3
+        },
+        {
+          "p50_us": 1144.4,
+          "p99_us": 7319.9,
+          "rps": 828.0405745880392,
+          "utc": "2026-12-15T20:22:11Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2022.5,
+        "p99": 2552.9,
+        "mean": 563.518
+      },
+      "throughput_mb_per_s": 464.44754122711635,
+      "throughput_counts_both_directions": false,
+      "rps": 1771.7267655453352,
+      "cpu_us_per_op": 1364.383971291866,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 72.812,
+      "system_cpu_busy_cores": 11.64992,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 28.535,
+        "p50_ms": 28.535,
+        "p99_ms": 28.535,
+        "max_ms": 28.535
+      },
+      "shm_impl": "plugin",
+      "ops": 158942,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2557.3,
+          "rps": 1771.7267655453352,
+          "utc": "2026-12-15T20:20:25Z",
+          "block": 3
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2552.9,
+          "rps": 1810.9698716800872,
+          "utc": "2026-12-15T20:21:01Z",
+          "block": 3
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2541.2,
+          "rps": 1714.3451305579745,
+          "utc": "2026-12-15T20:22:46Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 4042,
+        "p90": 6240.6,
+        "p99": 11280.4,
+        "mean": 4178.927
+      },
+      "throughput_mb_per_s": 626.8495914442054,
+      "throughput_counts_both_directions": false,
+      "rps": 2391.2414224403587,
+      "cpu_us_per_op": 1585.769562976275,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 82.704,
+      "system_cpu_busy_cores": 13.232639999999998,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.822,
+        "p50_ms": 1.822,
+        "p99_ms": 1.822,
+        "max_ms": 1.822
+      },
+      "ops": 200270,
+      "repetitions_detail": [
+        {
+          "p50_us": 4040.8,
+          "p99_us": 10685.4,
+          "rps": 2402.761601631395,
+          "utc": "2026-12-15T20:23:22Z",
+          "block": 3
+        },
+        {
+          "p50_us": 4687.7,
+          "p99_us": 19204.2,
+          "rps": 1878.1368708986972,
+          "utc": "2026-12-15T20:25:08Z",
+          "block": 3
+        },
+        {
+          "p50_us": 4042,
+          "p99_us": 11280.4,
+          "rps": 2391.2414224403587,
+          "utc": "2026-12-15T20:25:43Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2024.9,
+        "p90": 4562.4,
+        "p99": 10295.1,
+        "mean": 2490.015
+      },
+      "throughput_mb_per_s": 1051.5857989852536,
+      "throughput_counts_both_directions": false,
+      "rps": 4011.4814719591277,
+      "cpu_us_per_op": 954.0585671811998,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 96.862,
+      "system_cpu_busy_cores": 15.497919999999999,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 31.396,
+        "p50_ms": 31.396,
+        "p99_ms": 31.396,
+        "max_ms": 31.396
+      },
+      "shm_impl": "plugin",
+      "ops": 351690,
+      "repetitions_detail": [
+        {
+          "p50_us": 1987.9,
+          "p99_us": 10295.1,
+          "rps": 4087.7328391138412,
+          "utc": "2026-12-15T20:23:57Z",
+          "block": 3
+        },
+        {
+          "p50_us": 2024.9,
+          "p99_us": 10026,
+          "rps": 4011.4814719591277,
+          "utc": "2026-12-15T20:24:33Z",
+          "block": 3
+        },
+        {
+          "p50_us": 2043.9,
+          "p99_us": 14181.4,
+          "rps": 3612.870348936936,
+          "utc": "2026-12-15T20:26:19Z",
+          "block": 3
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2017.3,
+        "p90": 3037.3,
+        "p99": 8204,
+        "mean": 2012.457
+      },
+      "throughput_mb_per_s": 520.6329622891452,
+      "throughput_counts_both_directions": false,
+      "rps": 496.51428440966146,
+      "cpu_us_per_op": 3820.9829282595947,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 72.074,
+      "system_cpu_busy_cores": 11.531839999999999,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 31.461,
+        "p50_ms": 31.461,
+        "p99_ms": 31.461,
+        "max_ms": 31.461
+      },
+      "shm_impl": "plugin",
+      "ops": 45138,
+      "repetitions_detail": [
+        {
+          "p50_us": 2017.3,
+          "p99_us": 9628.8,
+          "rps": 496.4075941629613,
+          "utc": "2026-12-15T20:27:01Z",
+          "block": 4
+        },
+        {
+          "p50_us": 2016.2,
+          "p99_us": 8187.9,
+          "rps": 496.51428440966146,
+          "utc": "2026-12-15T20:28:47Z",
+          "block": 4
+        },
+        {
+          "p50_us": 2017.7,
+          "p99_us": 8204,
+          "rps": 511.4940856559121,
+          "utc": "2026-12-15T20:29:23Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3051.2,
+        "p90": 4614.5,
+        "p99": 12043.8,
+        "mean": 3385.841
+      },
+      "throughput_mb_per_s": 309.43251997600163,
+      "throughput_counts_both_directions": false,
+      "rps": 295.09784696197664,
+      "cpu_us_per_op": 7047.045101088647,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 77.518,
+      "system_cpu_busy_cores": 12.40288,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.714,
+        "p50_ms": 1.714,
+        "p99_ms": 1.714,
+        "max_ms": 1.714
+      },
+      "ops": 25447,
+      "repetitions_detail": [
+        {
+          "p50_us": 3269.7,
+          "p99_us": 15242.6,
+          "rps": 257.1429913988069,
+          "utc": "2026-12-15T20:27:37Z",
+          "block": 4
+        },
+        {
+          "p50_us": 3049.7,
+          "p99_us": 12043.8,
+          "rps": 295.77062995978184,
+          "utc": "2026-12-15T20:28:12Z",
+          "block": 4
+        },
+        {
+          "p50_us": 3051.2,
+          "p99_us": 11402.2,
+          "rps": 295.09784696197664,
+          "utc": "2026-12-15T20:29:58Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 8734.2,
+        "p90": 14285.5,
+        "p99": 30346.1,
+        "mean": 10003.048
+      },
+      "throughput_mb_per_s": 1047.451161635118,
+      "throughput_counts_both_directions": false,
+      "rps": 998.9272705413038,
+      "cpu_us_per_op": 3525.0482180897,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 94.491,
+      "system_cpu_busy_cores": 15.11856,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 37.18,
+        "p50_ms": 37.18,
+        "p99_ms": 37.18,
+        "max_ms": 37.18
+      },
+      "shm_impl": "plugin",
+      "ops": 94339,
+      "repetitions_detail": [
+        {
+          "p50_us": 7971.6,
+          "p99_us": 21018.5,
+          "rps": 1157.4653700842082,
+          "utc": "2026-12-15T20:30:33Z",
+          "block": 4
+        },
+        {
+          "p50_us": 8734.2,
+          "p99_us": 31391.9,
+          "rps": 998.9272705413038,
+          "utc": "2026-12-15T20:32:19Z",
+          "block": 4
+        },
+        {
+          "p50_us": 8844.3,
+          "p99_us": 30346.1,
+          "rps": 986.5419839140376,
+          "utc": "2026-12-15T20:32:55Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 13429.6,
+        "p90": 18814.5,
+        "p99": 25922.1,
+        "mean": 13366.046
+      },
+      "throughput_mb_per_s": 784.2886765464835,
+      "throughput_counts_both_directions": false,
+      "rps": 747.9559674706302,
+      "cpu_us_per_op": 5103.615520282187,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 86.706,
+      "system_cpu_busy_cores": 13.87296,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.316,
+        "p50_ms": 1.316,
+        "p99_ms": 1.316,
+        "max_ms": 1.316
+      },
+      "ops": 66896,
+      "repetitions_detail": [
+        {
+          "p50_us": 13323.8,
+          "p99_us": 25305.9,
+          "rps": 755.5914013565265,
+          "utc": "2026-12-15T20:31:09Z",
+          "block": 4
+        },
+        {
+          "p50_us": 13429.6,
+          "p99_us": 25922.1,
+          "rps": 747.9559674706302,
+          "utc": "2026-12-15T20:31:44Z",
+          "block": 4
+        },
+        {
+          "p50_us": 13652.1,
+          "p99_us": 30967.9,
+          "rps": 725.4436282217864,
+          "utc": "2026-12-15T20:33:30Z",
+          "block": 4
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 17274.1,
+        "p90": 21856.2,
+        "p99": 30099.1,
+        "mean": 17532.976
+      },
+      "throughput_mb_per_s": 239.17503645222152,
+      "throughput_counts_both_directions": false,
+      "rps": 57.02377234750307,
+      "cpu_us_per_op": 30632.517182130585,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 65.565,
+      "system_cpu_busy_cores": 10.4904,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.266,
+        "p50_ms": 1.266,
+        "p99_ms": 1.266,
+        "max_ms": 1.266
+      },
+      "ops": 5007,
+      "repetitions_detail": [
+        {
+          "p50_us": 18625.3,
+          "p99_us": 39391.6,
+          "rps": 51.65644041334617,
+          "utc": "2026-12-15T20:48:41Z",
+          "block": 5
+        },
+        {
+          "p50_us": 17274.1,
+          "p99_us": 30099.1,
+          "rps": 57.02377234750307,
+          "utc": "2026-12-15T20:50:27Z",
+          "block": 5
+        },
+        {
+          "p50_us": 17001.8,
+          "p99_us": 27020.8,
+          "rps": 58.185754187849675,
+          "utc": "2026-12-15T20:51:03Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 12152.7,
+        "p90": 17831.9,
+        "p99": 26357.9,
+        "mean": 12521.791
+      },
+      "throughput_mb_per_s": 334.9252071914724,
+      "throughput_counts_both_directions": false,
+      "rps": 79.85239200388727,
+      "cpu_us_per_op": 20640.5080740449,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 65.78,
+      "system_cpu_busy_cores": 10.5248,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 24.602,
+        "p50_ms": 24.051,
+        "p99_ms": 24.051,
+        "max_ms": 24.051
+      },
+      "shm_impl": "plugin",
+      "ops": 7233,
+      "repetitions_detail": [
+        {
+          "p50_us": 11364.8,
+          "p99_us": 24849.2,
+          "rps": 84.60010523200171,
+          "utc": "2026-12-15T20:49:16Z",
+          "block": 5
+        },
+        {
+          "p50_us": 12631.4,
+          "p99_us": 26357.9,
+          "rps": 76.49255812660168,
+          "utc": "2026-12-15T20:49:52Z",
+          "block": 5
+        },
+        {
+          "p50_us": 12152.7,
+          "p99_us": 26436,
+          "rps": 79.85239200388727,
+          "utc": "2026-12-15T20:51:38Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 62943.4,
+        "p90": 100516.2,
+        "p99": 150390.2,
+        "mean": 67600.829
+      },
+      "throughput_mb_per_s": 620.2329571744833,
+      "throughput_counts_both_directions": false,
+      "rps": 147.87506036150057,
+      "cpu_us_per_op": 23641.643944558054,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 87.63,
+      "system_cpu_busy_cores": 14.0208,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.825,
+        "p50_ms": 1.825,
+        "p99_ms": 1.825,
+        "max_ms": 1.825
+      },
+      "ops": 13879,
+      "repetitions_detail": [
+        {
+          "p50_us": 64976.4,
+          "p99_us": 150390.2,
+          "rps": 147.87506036150057,
+          "utc": "2026-12-15T20:52:14Z",
+          "block": 5
+        },
+        {
+          "p50_us": 58864.3,
+          "p99_us": 123311.2,
+          "rps": 167.7720484707368,
+          "utc": "2026-12-15T20:54:01Z",
+          "block": 5
+        },
+        {
+          "p50_us": 62943.4,
+          "p99_us": 212091.7,
+          "rps": 146.06267014508893,
+          "utc": "2026-12-15T20:54:37Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 49148.3,
+        "p90": 68946.6,
+        "p99": 121704,
+        "mean": 52797.211
+      },
+      "throughput_mb_per_s": 793.0286803937822,
+      "throughput_counts_both_directions": false,
+      "rps": 189.0727711662727,
+      "cpu_us_per_op": 16911.524458551157,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 94.334,
+      "system_cpu_busy_cores": 15.093440000000001,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 39.241,
+        "p50_ms": 39.241,
+        "p99_ms": 39.241,
+        "max_ms": 39.241
+      },
+      "shm_impl": "plugin",
+      "ops": 17046,
+      "repetitions_detail": [
+        {
+          "p50_us": 47538.6,
+          "p99_us": 106026,
+          "rps": 200.05113047044895,
+          "utc": "2026-12-15T20:52:50Z",
+          "block": 5
+        },
+        {
+          "p50_us": 49148.3,
+          "p99_us": 121704,
+          "rps": 189.0727711662727,
+          "utc": "2026-12-15T20:53:26Z",
+          "block": 5
+        },
+        {
+          "p50_us": 51246.1,
+          "p99_us": 139599.4,
+          "rps": 178.4103669614113,
+          "utc": "2026-12-15T20:55:13Z",
+          "block": 5
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 572.6,
+        "p99": 2083.6,
+        "mean": 161.155
+      },
+      "throughput_mb_per_s": 101.29938277395205,
+      "throughput_counts_both_directions": false,
+      "rps": 6182.823655636722,
+      "cpu_us_per_op": 270.0020432587057,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 83.154,
+      "system_cpu_busy_cores": 13.30464,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 32.687,
+        "p50_ms": 32.687,
+        "p99_ms": 32.687,
+        "max_ms": 32.687
+      },
+      "shm_impl": "plugin",
+      "ops": 576412,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2076.4,
+          "rps": 6849.734804956305,
+          "utc": "2026-12-15T20:55:56Z",
+          "block": 6
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2085.9,
+          "rps": 6175.312877809369,
+          "utc": "2026-12-15T20:57:42Z",
+          "block": 6
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2083.6,
+          "rps": 6182.823655636722,
+          "utc": "2026-12-15T20:58:18Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 607.5,
+        "p99": 2063.2,
+        "mean": 258.782
+      },
+      "throughput_mb_per_s": 63.14562750657668,
+      "throughput_counts_both_directions": false,
+      "rps": 3854.1032413682055,
+      "cpu_us_per_op": 339.8526574285213,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 75.247,
+      "system_cpu_busy_cores": 12.03952,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.346,
+        "p50_ms": 1.346,
+        "p99_ms": 1.346,
+        "max_ms": 1.346
+      },
+      "ops": 354901,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2090.8,
+          "rps": 3792.4696980768163,
+          "utc": "2026-12-15T20:56:31Z",
+          "block": 6
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2063.2,
+          "rps": 3854.1032413682055,
+          "utc": "2026-12-15T20:57:07Z",
+          "block": 6
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2058.4,
+          "rps": 4179.747748814163,
+          "utc": "2026-12-15T20:58:53Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 688.3,
+        "p99": 1574.3,
+        "mean": 280.115
+      },
+      "throughput_mb_per_s": 582.5429538046197,
+      "throughput_counts_both_directions": false,
+      "rps": 35555.6002078015,
+      "cpu_us_per_op": 108.49751748206505,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 81.903,
+      "system_cpu_busy_cores": 13.10448,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 23.867,
+        "p50_ms": 23.867,
+        "p99_ms": 23.867,
+        "max_ms": 23.867
+      },
+      "shm_impl": "plugin",
+      "ops": 3180699,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 1574.3,
+          "rps": 34244.98598798077,
+          "utc": "2026-12-15T20:59:28Z",
+          "block": 6
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 1674,
+          "rps": 35555.6002078015,
+          "utc": "2026-12-15T21:01:14Z",
+          "block": 6
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 1513.7,
+          "rps": 35993.08644892893,
+          "utc": "2026-12-15T21:01:50Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 561.7,
+        "p90": 1132.8,
+        "p99": 2057.6,
+        "mean": 438.056
+      },
+      "throughput_mb_per_s": 372.38515037180315,
+      "throughput_counts_both_directions": false,
+      "rps": 22728.58583812275,
+      "cpu_us_per_op": 164.43927928335393,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 84.951,
+      "system_cpu_busy_cores": 13.59216,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.83,
+        "p50_ms": 1.779,
+        "p99_ms": 1.779,
+        "max_ms": 1.779
+      },
+      "ops": 2061415,
+      "repetitions_detail": [
+        {
+          "p50_us": 561.7,
+          "p99_us": 1978.1,
+          "rps": 23537.69118523083,
+          "utc": "2026-12-15T21:00:04Z",
+          "block": 6
+        },
+        {
+          "p50_us": 562.2,
+          "p99_us": 2057.6,
+          "rps": 22728.58583812275,
+          "utc": "2026-12-15T21:00:39Z",
+          "block": 6
+        },
+        {
+          "p50_us": 555.4,
+          "p99_us": 2359.8,
+          "rps": 22296.21991954181,
+          "utc": "2026-12-15T21:02:25Z",
+          "block": 6
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2016.5,
+        "p99": 2519.9,
+        "mean": 457.997
+      },
+      "throughput_mb_per_s": 142.80708662414423,
+      "throughput_counts_both_directions": false,
+      "rps": 2179.063211427982,
+      "cpu_us_per_op": 740.150253576565,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 80.889,
+      "system_cpu_busy_cores": 12.94224,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.527,
+        "p50_ms": 1.527,
+        "p99_ms": 1.527,
+        "max_ms": 1.527
+      },
+      "ops": 193688,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2521.8,
+          "rps": 2074.140414537504,
+          "utc": "2026-12-15T21:17:30Z",
+          "block": 7
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2519.9,
+          "rps": 2201.1396075003695,
+          "utc": "2026-12-15T21:19:16Z",
+          "block": 7
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2513,
+          "rps": 2179.063211427982,
+          "utc": "2026-12-15T21:19:51Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 636.3,
+        "p99": 2098.8,
+        "mean": 259.827
+      },
+      "throughput_mb_per_s": 251.63995514300103,
+      "throughput_counts_both_directions": false,
+      "rps": 3839.7209952240146,
+      "cpu_us_per_op": 495.0497790060142,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 76.887,
+      "system_cpu_busy_cores": 12.30192,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 33.775,
+        "p50_ms": 33.775,
+        "p99_ms": 33.775,
+        "max_ms": 33.775
+      },
+      "shm_impl": "plugin",
+      "ops": 347668,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2098.8,
+          "rps": 3839.7209952240146,
+          "utc": "2026-12-15T21:18:06Z",
+          "block": 7
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2097.1,
+          "rps": 3983.614563995132,
+          "utc": "2026-12-15T21:18:41Z",
+          "block": 7
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2108,
+          "rps": 3762.164704097793,
+          "utc": "2026-12-15T21:20:27Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1135.3,
+        "p90": 2285.5,
+        "p99": 4679.4,
+        "mean": 1204.266
+      },
+      "throughput_mb_per_s": 543.217585837526,
+      "throughput_counts_both_directions": false,
+      "rps": 8288.842557335298,
+      "cpu_us_per_op": 431.491112211766,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 84.611,
+      "system_cpu_busy_cores": 13.53776,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.72,
+        "p50_ms": 1.72,
+        "p99_ms": 1.72,
+        "max_ms": 1.72
+      },
+      "ops": 762090,
+      "repetitions_detail": [
+        {
+          "p50_us": 1150.7,
+          "p99_us": 4805.8,
+          "rps": 8006.889828974521,
+          "utc": "2026-12-15T21:21:02Z",
+          "block": 7
+        },
+        {
+          "p50_us": 929.5,
+          "p99_us": 3915.8,
+          "rps": 9070.010236518074,
+          "utc": "2026-12-15T21:22:48Z",
+          "block": 7
+        },
+        {
+          "p50_us": 1135.3,
+          "p99_us": 4679.4,
+          "rps": 8288.842557335298,
+          "utc": "2026-12-15T21:23:23Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 583.7,
+        "p90": 1255.9,
+        "p99": 2460.2,
+        "mean": 581.097
+      },
+      "throughput_mb_per_s": 1124.4735832796612,
+      "throughput_counts_both_directions": false,
+      "rps": 17158.105213617877,
+      "cpu_us_per_op": 230.77074094828507,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 87.772,
+      "system_cpu_busy_cores": 14.043520000000001,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 35.207,
+        "p50_ms": 35.207,
+        "p99_ms": 35.207,
+        "max_ms": 35.207
+      },
+      "shm_impl": "plugin",
+      "ops": 1500163,
+      "repetitions_detail": [
+        {
+          "p50_us": 583.7,
+          "p99_us": 2460.2,
+          "rps": 17158.105213617877,
+          "utc": "2026-12-15T21:21:38Z",
+          "block": 7
+        },
+        {
+          "p50_us": 588.5,
+          "p99_us": 3084.3,
+          "rps": 15501.484204836073,
+          "utc": "2026-12-15T21:22:13Z",
+          "block": 7
+        },
+        {
+          "p50_us": 583.6,
+          "p99_us": 2438.6,
+          "rps": 17249.18089757075,
+          "utc": "2026-12-15T21:23:59Z",
+          "block": 7
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 568.3,
+        "p90": 1665.1,
+        "p99": 2754.4,
+        "mean": 586.241
+      },
+      "throughput_mb_per_s": 446.50686267152685,
+      "throughput_counts_both_directions": false,
+      "rps": 1703.2885081158709,
+      "cpu_us_per_op": 1091.2892497309988,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 77.73,
+      "system_cpu_busy_cores": 12.4368,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 28.895,
+        "p50_ms": 28.895,
+        "p99_ms": 28.895,
+        "max_ms": 28.895
+      },
+      "shm_impl": "plugin",
+      "ops": 151672,
+      "repetitions_detail": [
+        {
+          "p50_us": 573.2,
+          "p99_us": 3728.7,
+          "rps": 1543.4211038065423,
+          "utc": "2026-12-15T21:24:41Z",
+          "block": 8
+        },
+        {
+          "p50_us": 566.6,
+          "p99_us": 2218.9,
+          "rps": 1807.8695214514787,
+          "utc": "2026-12-15T21:26:27Z",
+          "block": 8
+        },
+        {
+          "p50_us": 568.3,
+          "p99_us": 2754.4,
+          "rps": 1703.2885081158709,
+          "utc": "2026-12-15T21:27:03Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 606.3,
+        "p90": 2034.7,
+        "p99": 4119.9,
+        "mean": 1002.217
+      },
+      "throughput_mb_per_s": 261.38365724653084,
+      "throughput_counts_both_directions": false,
+      "rps": 997.0995225774035,
+      "cpu_us_per_op": 1949.1426279372931,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 76.14,
+      "system_cpu_busy_cores": 12.1824,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.768,
+        "p50_ms": 1.276,
+        "p99_ms": 1.276,
+        "max_ms": 1.276
+      },
+      "ops": 88968,
+      "repetitions_detail": [
+        {
+          "p50_us": 606.3,
+          "p99_us": 4305.2,
+          "rps": 1001.6424283791847,
+          "utc": "2026-12-15T21:25:16Z",
+          "block": 8
+        },
+        {
+          "p50_us": 687.4,
+          "p99_us": 4112.3,
+          "rps": 966.048914595537,
+          "utc": "2026-12-15T21:25:52Z",
+          "block": 8
+        },
+        {
+          "p50_us": 606.2,
+          "p99_us": 4119.9,
+          "rps": 997.0995225774035,
+          "utc": "2026-12-15T21:27:38Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1340.1,
+        "p90": 2628.1,
+        "p99": 6336.3,
+        "mean": 1601.154
+      },
+      "throughput_mb_per_s": 1633.0230703875434,
+      "throughput_counts_both_directions": false,
+      "rps": 6229.488641309904,
+      "cpu_us_per_op": 605.1313821519693,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 91.299,
+      "system_cpu_busy_cores": 14.607840000000001,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 31.763,
+        "p50_ms": 31.763,
+        "p99_ms": 31.763,
+        "max_ms": 31.763
+      },
+      "shm_impl": "plugin",
+      "ops": 545281,
+      "repetitions_detail": [
+        {
+          "p50_us": 1454,
+          "p99_us": 7096.3,
+          "rps": 5675.483197513872,
+          "utc": "2026-12-15T21:28:13Z",
+          "block": 8
+        },
+        {
+          "p50_us": 1340.1,
+          "p99_us": 5843.5,
+          "rps": 6243.824584879913,
+          "utc": "2026-12-15T21:29:59Z",
+          "block": 8
+        },
+        {
+          "p50_us": 1323.6,
+          "p99_us": 6336.3,
+          "rps": 6229.488641309904,
+          "utc": "2026-12-15T21:30:35Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3234.2,
+        "p90": 5889.4,
+        "p99": 11561.4,
+        "mean": 3684.441
+      },
+      "throughput_mb_per_s": 710.9760135071544,
+      "throughput_counts_both_directions": false,
+      "rps": 2712.158254650705,
+      "cpu_us_per_op": 1238.0010630979925,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 89.224,
+      "system_cpu_busy_cores": 14.27584,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.155,
+        "p50_ms": 1.155,
+        "p99_ms": 1.155,
+        "max_ms": 1.155
+      },
+      "ops": 247454,
+      "repetitions_detail": [
+        {
+          "p50_us": 3234.2,
+          "p99_us": 14749.2,
+          "rps": 2663.7435172968258,
+          "utc": "2026-12-15T21:28:48Z",
+          "block": 8
+        },
+        {
+          "p50_us": 3450.5,
+          "p99_us": 11561.4,
+          "rps": 2712.158254650705,
+          "utc": "2026-12-15T21:29:24Z",
+          "block": 8
+        },
+        {
+          "p50_us": 3220.5,
+          "p99_us": 10301.4,
+          "rps": 2868.0528450122083,
+          "utc": "2026-12-15T21:31:10Z",
+          "block": 8
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2084.4,
+        "p90": 4057.5,
+        "p99": 6741.3,
+        "mean": 2607.278
+      },
+      "throughput_mb_per_s": 401.9765589403133,
+      "throughput_counts_both_directions": false,
+      "rps": 383.35472005873993,
+      "cpu_us_per_op": 5372.531612679716,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 74.066,
+      "system_cpu_busy_cores": 11.85056,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 2.226,
+        "p50_ms": 1.661,
+        "p99_ms": 1.661,
+        "max_ms": 1.661
+      },
+      "ops": 33544,
+      "repetitions_detail": [
+        {
+          "p50_us": 2315.9,
+          "p99_us": 9577.5,
+          "rps": 349.7710274543095,
+          "utc": "2026-12-15T21:46:19Z",
+          "block": 9
+        },
+        {
+          "p50_us": 2083.8,
+          "p99_us": 6741.3,
+          "rps": 383.35472005873993,
+          "utc": "2026-12-15T21:48:05Z",
+          "block": 9
+        },
+        {
+          "p50_us": 2084.4,
+          "p99_us": 6143.2,
+          "rps": 384.7483821890357,
+          "utc": "2026-12-15T21:48:40Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1785.7,
+        "p90": 2456.9,
+        "p99": 5174.4,
+        "mean": 1678.572
+      },
+      "throughput_mb_per_s": 624.1449552313694,
+      "throughput_counts_both_directions": false,
+      "rps": 595.2310135186857,
+      "cpu_us_per_op": 2779.0867032213846,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 73.145,
+      "system_cpu_busy_cores": 11.703199999999999,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 25.681,
+        "p50_ms": 25.681,
+        "p99_ms": 25.681,
+        "max_ms": 25.681
+      },
+      "shm_impl": "plugin",
+      "ops": 53497,
+      "repetitions_detail": [
+        {
+          "p50_us": 1770,
+          "p99_us": 4218.9,
+          "rps": 595.2310135186857,
+          "utc": "2026-12-15T21:46:55Z",
+          "block": 9
+        },
+        {
+          "p50_us": 1869.9,
+          "p99_us": 5174.4,
+          "rps": 583.4596779474537,
+          "utc": "2026-12-15T21:47:30Z",
+          "block": 9
+        },
+        {
+          "p50_us": 1785.7,
+          "p99_us": 5800.9,
+          "rps": 604.1770672075997,
+          "utc": "2026-12-15T21:49:16Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 10471.8,
+        "p90": 16237.8,
+        "p99": 28297.9,
+        "mean": 11026.226
+      },
+      "throughput_mb_per_s": 950.6789209747468,
+      "throughput_counts_both_directions": false,
+      "rps": 906.638070082423,
+      "cpu_us_per_op": 4186.427389564415,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 87.292,
+      "system_cpu_busy_cores": 13.96672,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.719,
+        "p50_ms": 1.719,
+        "p99_ms": 1.719,
+        "max_ms": 1.719
+      },
+      "ops": 83235,
+      "repetitions_detail": [
+        {
+          "p50_us": 10720.1,
+          "p99_us": 31175.6,
+          "rps": 865.9417076085248,
+          "utc": "2026-12-15T21:49:51Z",
+          "block": 9
+        },
+        {
+          "p50_us": 10471.8,
+          "p99_us": 28297.9,
+          "rps": 906.638070082423,
+          "utc": "2026-12-15T21:51:37Z",
+          "block": 9
+        },
+        {
+          "p50_us": 9715.4,
+          "p99_us": 22342.8,
+          "rps": 1000.8986661826507,
+          "utc": "2026-12-15T21:52:13Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 6404.6,
+        "p90": 9382.7,
+        "p99": 20387.2,
+        "mean": 7170.913
+      },
+      "throughput_mb_per_s": 1461.560489552069,
+      "throughput_counts_both_directions": false,
+      "rps": 1393.8527007599534,
+      "cpu_us_per_op": 2531.3828940486205,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 92.275,
+      "system_cpu_busy_cores": 14.764000000000001,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 38.628,
+        "p50_ms": 38.628,
+        "p99_ms": 38.628,
+        "max_ms": 38.628
+      },
+      "shm_impl": "plugin",
+      "ops": 126370,
+      "repetitions_detail": [
+        {
+          "p50_us": 6650.7,
+          "p99_us": 20387.2,
+          "rps": 1351.565720782795,
+          "utc": "2026-12-15T21:50:27Z",
+          "block": 9
+        },
+        {
+          "p50_us": 6324.9,
+          "p99_us": 16041.5,
+          "rps": 1464.30602141031,
+          "utc": "2026-12-15T21:51:02Z",
+          "block": 9
+        },
+        {
+          "p50_us": 6404.6,
+          "p99_us": 22608.4,
+          "rps": 1393.8527007599534,
+          "utc": "2026-12-15T21:52:48Z",
+          "block": 9
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 10269.7,
+        "p90": 15693.9,
+        "p99": 21594.3,
+        "mean": 10702.507
+      },
+      "throughput_mb_per_s": 391.8250594804752,
+      "throughput_counts_both_directions": false,
+      "rps": 93.4183739377201,
+      "cpu_us_per_op": 16316.731770833334,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 63.894,
+      "system_cpu_busy_cores": 10.22304,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 24.965,
+        "p50_ms": 24.965,
+        "p99_ms": 24.965,
+        "max_ms": 24.965
+      },
+      "shm_impl": "plugin",
+      "ops": 7681,
+      "repetitions_detail": [
+        {
+          "p50_us": 10269.7,
+          "p99_us": 21134.9,
+          "rps": 93.4183739377201,
+          "utc": "2026-12-15T21:53:33Z",
+          "block": 10
+        },
+        {
+          "p50_us": 9925.6,
+          "p99_us": 21594.3,
+          "rps": 98.54246105698881,
+          "utc": "2026-12-15T21:55:19Z",
+          "block": 10
+        },
+        {
+          "p50_us": 12470.1,
+          "p99_us": 64371.5,
+          "rps": 63.979697109450605,
+          "utc": "2026-12-15T21:55:55Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 13773.6,
+        "p90": 21485.7,
+        "p99": 47931,
+        "mean": 14891.02
+      },
+      "throughput_mb_per_s": 281.61891775653265,
+      "throughput_counts_both_directions": false,
+      "rps": 67.14318221963231,
+      "cpu_us_per_op": 22755.824577432617,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 76.861,
+      "system_cpu_busy_cores": 12.29776,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.389,
+        "p50_ms": 1.389,
+        "p99_ms": 1.389,
+        "max_ms": 1.389
+      },
+      "ops": 5896,
+      "repetitions_detail": [
+        {
+          "p50_us": 13333.5,
+          "p99_us": 47931,
+          "rps": 67.14318221963231,
+          "utc": "2026-12-15T21:54:08Z",
+          "block": 10
+        },
+        {
+          "p50_us": 14284.9,
+          "p99_us": 90618.9,
+          "rps": 56.26504828169635,
+          "utc": "2026-12-15T21:54:44Z",
+          "block": 10
+        },
+        {
+          "p50_us": 13773.6,
+          "p99_us": 29816.5,
+          "rps": 72.94835419815112,
+          "utc": "2026-12-15T21:56:30Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 40122.2,
+        "p90": 59229.5,
+        "p99": 119491.1,
+        "mean": 46343.321
+      },
+      "throughput_mb_per_s": 903.7683815806432,
+      "throughput_counts_both_directions": false,
+      "rps": 215.4751733733757,
+      "cpu_us_per_op": 14127.353444587077,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 95.043,
+      "system_cpu_busy_cores": 15.206880000000002,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 30.127,
+        "p50_ms": 30.127,
+        "p99_ms": 30.127,
+        "max_ms": 30.127
+      },
+      "shm_impl": "plugin",
+      "ops": 19912,
+      "repetitions_detail": [
+        {
+          "p50_us": 39938.8,
+          "p99_us": 188376.1,
+          "rps": 215.4751733733757,
+          "utc": "2026-12-15T21:57:06Z",
+          "block": 10
+        },
+        {
+          "p50_us": 42337.5,
+          "p99_us": 119491.1,
+          "rps": 213.41973574780576,
+          "utc": "2026-12-15T21:58:53Z",
+          "block": 10
+        },
+        {
+          "p50_us": 40122.2,
+          "p99_us": 77937,
+          "rps": 233.1536588031153,
+          "utc": "2026-12-15T21:59:29Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "multiplexed",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 41438.6,
+        "p90": 58827.5,
+        "p99": 71470.3,
+        "mean": 42288.222
+      },
+      "throughput_mb_per_s": 991.3722237047767,
+      "throughput_counts_both_directions": false,
+      "rps": 236.36155693644923,
+      "cpu_us_per_op": 20324.165375404988,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 81.259,
+      "system_cpu_busy_cores": 13.00144,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 11,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.77,
+        "p50_ms": 1.77,
+        "p99_ms": 1.77,
+        "max_ms": 1.77
+      },
+      "ops": 18622,
+      "repetitions_detail": [
+        {
+          "p50_us": 59391.9,
+          "p99_us": 409970.6,
+          "rps": 131.06493758182194,
+          "utc": "2026-12-15T21:57:42Z",
+          "block": 10
+        },
+        {
+          "p50_us": 39116.6,
+          "p99_us": 65521.2,
+          "rps": 252.76802981163536,
+          "utc": "2026-12-15T21:58:17Z",
+          "block": 10
+        },
+        {
+          "p50_us": 41438.6,
+          "p99_us": 71470.3,
+          "rps": 236.36155693644923,
+          "utc": "2026-12-15T22:00:04Z",
+          "block": 10
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 1125.2,
+        "p99": 2135.5,
+        "mean": 400.678
+      },
+      "throughput_mb_per_s": 40.81268093720569,
+      "throughput_counts_both_directions": false,
+      "rps": 2491.008357983746,
+      "cpu_us_per_op": 586.1596093384173,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 80.299,
+      "system_cpu_busy_cores": 12.847840000000001,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.725,
+        "p50_ms": 1.725,
+        "p99_ms": 1.725,
+        "max_ms": 1.725
+      },
+      "ops": 222172,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2518.1,
+          "rps": 2268.8465908933754,
+          "utc": "2026-12-15T22:15:26Z",
+          "block": 11
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2122,
+          "rps": 2644.22486499183,
+          "utc": "2026-12-15T22:17:13Z",
+          "block": 11
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2135.5,
+          "rps": 2491.008357983746,
+          "utc": "2026-12-15T22:17:48Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2016.9,
+        "p99": 2142.5,
+        "mean": 282.611
+      },
+      "throughput_mb_per_s": 57.853499499563746,
+      "throughput_counts_both_directions": false,
+      "rps": 3531.09738156517,
+      "cpu_us_per_op": 465.72651343683253,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 80.967,
+      "system_cpu_busy_cores": 12.95472,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 32.401,
+        "p50_ms": 32.401,
+        "p99_ms": 32.401,
+        "max_ms": 32.401
+      },
+      "shm_impl": "plugin",
+      "ops": 326794,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2098.5,
+          "rps": 4223.603635411922,
+          "utc": "2026-12-15T22:16:02Z",
+          "block": 11
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2142.5,
+          "rps": 3531.09738156517,
+          "utc": "2026-12-15T22:16:37Z",
+          "block": 11
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2519.9,
+          "rps": 3136.239716998248,
+          "utc": "2026-12-15T22:18:23Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 584.8,
+        "p90": 2028,
+        "p99": 4500.1,
+        "mean": 801.502
+      },
+      "throughput_mb_per_s": 203.88661540352052,
+      "throughput_counts_both_directions": false,
+      "rps": 12444.251428437532,
+      "cpu_us_per_op": 339.51038289950895,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 93.506,
+      "system_cpu_busy_cores": 14.96096,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 5.252,
+        "p50_ms": 3.514,
+        "p99_ms": 5.252,
+        "max_ms": 5.252
+      },
+      "ops": 1106567,
+      "repetitions_detail": [
+        {
+          "p50_us": 586,
+          "p99_us": 4500.1,
+          "rps": 12444.251428437532,
+          "utc": "2026-12-15T22:18:59Z",
+          "block": 11
+        },
+        {
+          "p50_us": 584.8,
+          "p99_us": 7623.5,
+          "rps": 9849.746859378454,
+          "utc": "2026-12-15T22:20:57Z",
+          "block": 11
+        },
+        {
+          "p50_us": 579.7,
+          "p99_us": 3701.9,
+          "rps": 14535.932831950528,
+          "utc": "2026-12-15T22:21:32Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 744.9,
+        "p90": 1844.3,
+        "p99": 4314.2,
+        "mean": 968.4
+      },
+      "throughput_mb_per_s": 168.86626570452796,
+      "throughput_counts_both_directions": false,
+      "rps": 10306.778912629881,
+      "cpu_us_per_op": 294.94466870931865,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 83.586,
+      "system_cpu_busy_cores": 13.373759999999999,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 70.443,
+        "p50_ms": 46.286,
+        "p99_ms": 67.4,
+        "max_ms": 70.443
+      },
+      "shm_impl": "plugin",
+      "ops": 920858,
+      "repetitions_detail": [
+        {
+          "p50_us": 744.9,
+          "p99_us": 5588.4,
+          "rps": 9603.66624058725,
+          "utc": "2026-12-15T22:19:40Z",
+          "block": 11
+        },
+        {
+          "p50_us": 733,
+          "p99_us": 4031.8,
+          "rps": 10744.805355322596,
+          "utc": "2026-12-15T22:20:22Z",
+          "block": 11
+        },
+        {
+          "p50_us": 918.8,
+          "p99_us": 4314.2,
+          "rps": 10306.778912629881,
+          "utc": "2026-12-15T22:22:12Z",
+          "block": 11
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2017.2,
+        "p99": 2123.3,
+        "mean": 311.079
+      },
+      "throughput_mb_per_s": 210.3340559598692,
+      "throughput_counts_both_directions": false,
+      "rps": 3209.442992551715,
+      "cpu_us_per_op": 697.6967569756695,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 68.9,
+      "system_cpu_busy_cores": 11.024000000000001,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 32.667,
+        "p50_ms": 32.667,
+        "p99_ms": 32.667,
+        "max_ms": 32.667
+      },
+      "shm_impl": "plugin",
+      "ops": 281499,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2122.6,
+          "rps": 3259.3574256338793,
+          "utc": "2026-12-15T22:22:54Z",
+          "block": 12
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2123.3,
+          "rps": 3209.442992551715,
+          "utc": "2026-12-15T22:24:40Z",
+          "block": 12
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2166.4,
+          "rps": 2912.6084826110578,
+          "utc": "2026-12-15T22:25:15Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2019.4,
+        "p99": 2526.5,
+        "mean": 564.653
+      },
+      "throughput_mb_per_s": 115.86869033554511,
+      "throughput_counts_both_directions": false,
+      "rps": 1768.0159047782151,
+      "cpu_us_per_op": 1053.8388450848036,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 70.415,
+      "system_cpu_busy_cores": 11.2664,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.845,
+        "p50_ms": 1.845,
+        "p99_ms": 1.845,
+        "max_ms": 1.845
+      },
+      "ops": 161085,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2526.5,
+          "rps": 1762.6215645468537,
+          "utc": "2026-12-15T22:23:29Z",
+          "block": 12
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2518.5,
+          "rps": 1837.847983826271,
+          "utc": "2026-12-15T22:24:04Z",
+          "block": 12
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2541.3,
+          "rps": 1768.0159047782151,
+          "utc": "2026-12-15T22:25:50Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1202.3,
+        "p90": 2459.6,
+        "p99": 6656.7,
+        "mean": 1316.34
+      },
+      "throughput_mb_per_s": 492.8976191560307,
+      "throughput_counts_both_directions": false,
+      "rps": 7521.020800110332,
+      "cpu_us_per_op": 477.49887017095483,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 92.876,
+      "system_cpu_busy_cores": 14.86016,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 71.727,
+        "p50_ms": 53.392,
+        "p99_ms": 65.923,
+        "max_ms": 71.144
+      },
+      "shm_impl": "plugin",
+      "ops": 662358,
+      "repetitions_detail": [
+        {
+          "p50_us": 1202.3,
+          "p99_us": 6656.7,
+          "rps": 7521.020800110332,
+          "utc": "2026-12-15T22:26:31Z",
+          "block": 12
+        },
+        {
+          "p50_us": 1205.3,
+          "p99_us": 10548.4,
+          "rps": 6409.3873434484985,
+          "utc": "2026-12-15T22:28:24Z",
+          "block": 12
+        },
+        {
+          "p50_us": 1190,
+          "p99_us": 5796.1,
+          "rps": 8030.969257711338,
+          "utc": "2026-12-15T22:29:05Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1226.4,
+        "p90": 3145.4,
+        "p99": 7029.1,
+        "mean": 1509.103
+      },
+      "throughput_mb_per_s": 433.4491964917915,
+      "throughput_counts_both_directions": false,
+      "rps": 6613.909858578361,
+      "cpu_us_per_op": 644.4534395705064,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 88.813,
+      "system_cpu_busy_cores": 14.21008,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 6.398,
+        "p50_ms": 3.083,
+        "p99_ms": 5.615,
+        "max_ms": 5.807
+      },
+      "ops": 587913,
+      "repetitions_detail": [
+        {
+          "p50_us": 1239,
+          "p99_us": 6267.1,
+          "rps": 6707.444583856127,
+          "utc": "2026-12-15T22:27:07Z",
+          "block": 12
+        },
+        {
+          "p50_us": 1218.8,
+          "p99_us": 7029.1,
+          "rps": 6613.909858578361,
+          "utc": "2026-12-15T22:27:42Z",
+          "block": 12
+        },
+        {
+          "p50_us": 1226.4,
+          "p99_us": 8164.4,
+          "rps": 6252.116994066223,
+          "utc": "2026-12-15T22:29:41Z",
+          "block": 12
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1171.2,
+        "p90": 2079,
+        "p99": 8080.8,
+        "mean": 1258.14
+      },
+      "throughput_mb_per_s": 208.21759199900413,
+      "throughput_counts_both_directions": false,
+      "rps": 794.2870788536229,
+      "cpu_us_per_op": 2525.9830289383704,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 72.911,
+      "system_cpu_busy_cores": 11.66576,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.679,
+        "p50_ms": 1.679,
+        "p99_ms": 1.679,
+        "max_ms": 1.679
+      },
+      "ops": 67431,
+      "repetitions_detail": [
+        {
+          "p50_us": 1151.3,
+          "p99_us": 8080.8,
+          "rps": 794.2870788536229,
+          "utc": "2026-12-15T22:45:20Z",
+          "block": 13
+        },
+        {
+          "p50_us": 1171.2,
+          "p99_us": 6185.4,
+          "rps": 799.1541801741785,
+          "utc": "2026-12-15T22:47:06Z",
+          "block": 13
+        },
+        {
+          "p50_us": 1222.6,
+          "p99_us": 9592.6,
+          "rps": 653.8138273375569,
+          "utc": "2026-12-15T22:47:41Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2024.5,
+        "p99": 5185.6,
+        "mean": 751.504
+      },
+      "throughput_mb_per_s": 348.43675315028867,
+      "throughput_counts_both_directions": false,
+      "rps": 1329.1807294856592,
+      "cpu_us_per_op": 1440.2277751999345,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 77.604,
+      "system_cpu_busy_cores": 12.41664,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 28.266,
+        "p50_ms": 28.266,
+        "p99_ms": 28.266,
+        "max_ms": 28.266
+      },
+      "shm_impl": "plugin",
+      "ops": 124771,
+      "repetitions_detail": [
+        {
+          "p50_us": 558.9,
+          "p99_us": 5185.6,
+          "rps": 1220.9525142550547,
+          "utc": "2026-12-15T22:45:56Z",
+          "block": 13
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 5937.5,
+          "rps": 1329.1807294856592,
+          "utc": "2026-12-15T22:46:31Z",
+          "block": 13
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 3805.4,
+          "rps": 1608.09237192925,
+          "utc": "2026-12-15T22:48:17Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3034.5,
+        "p90": 8063.6,
+        "p99": 27305.6,
+        "mean": 4507.047
+      },
+      "throughput_mb_per_s": 581.2661832994411,
+      "throughput_counts_both_directions": false,
+      "rps": 2217.354520032658,
+      "cpu_us_per_op": 1489.00940679593,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 97.319,
+      "system_cpu_busy_cores": 15.57104,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 5.88,
+        "p50_ms": 3.936,
+        "p99_ms": 4.692,
+        "max_ms": 5.303
+      },
+      "ops": 207205,
+      "repetitions_detail": [
+        {
+          "p50_us": 2954.3,
+          "p99_us": 37338.6,
+          "rps": 2082.116883549818,
+          "utc": "2026-12-15T22:48:52Z",
+          "block": 13
+        },
+        {
+          "p50_us": 3111.5,
+          "p99_us": 27305.6,
+          "rps": 2217.354520032658,
+          "utc": "2026-12-15T22:50:47Z",
+          "block": 13
+        },
+        {
+          "p50_us": 3034.5,
+          "p99_us": 19557.5,
+          "rps": 2598.1235984605382,
+          "utc": "2026-12-15T22:51:23Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2077.8,
+        "p90": 5675,
+        "p99": 19786.7,
+        "mean": 2940.704
+      },
+      "throughput_mb_per_s": 890.5407899694271,
+      "throughput_counts_both_directions": false,
+      "rps": 3397.143516423901,
+      "cpu_us_per_op": 1005.1741023492903,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 97.464,
+      "system_cpu_busy_cores": 15.59424,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 91.316,
+        "p50_ms": 68.154,
+        "p99_ms": 82.994,
+        "max_ms": 90.714
+      },
+      "shm_impl": "plugin",
+      "ops": 288793,
+      "repetitions_detail": [
+        {
+          "p50_us": 2077.8,
+          "p99_us": 15989.3,
+          "rps": 3397.904552272433,
+          "utc": "2026-12-15T22:49:32Z",
+          "block": 13
+        },
+        {
+          "p50_us": 1949.2,
+          "p99_us": 19786.7,
+          "rps": 3397.143516423901,
+          "utc": "2026-12-15T22:50:12Z",
+          "block": 13
+        },
+        {
+          "p50_us": 2289.3,
+          "p99_us": 24405.9,
+          "rps": 2823.3042110370675,
+          "utc": "2026-12-15T22:52:05Z",
+          "block": 13
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2021.4,
+        "p90": 3544.8,
+        "p99": 9778.5,
+        "mean": 2203.9
+      },
+      "throughput_mb_per_s": 475.3714781298909,
+      "throughput_counts_both_directions": false,
+      "rps": 453.3495694445523,
+      "cpu_us_per_op": 3978.488869863014,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 82.734,
+      "system_cpu_busy_cores": 13.23744,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 40.372,
+        "p50_ms": 40.372,
+        "p99_ms": 40.372,
+        "max_ms": 40.372
+      },
+      "shm_impl": "plugin",
+      "ops": 38948,
+      "repetitions_detail": [
+        {
+          "p50_us": 2021,
+          "p99_us": 9778.5,
+          "rps": 453.3495694445523,
+          "utc": "2026-12-15T22:52:47Z",
+          "block": 14
+        },
+        {
+          "p50_us": 2029.2,
+          "p99_us": 11050.9,
+          "rps": 389.22699651788463,
+          "utc": "2026-12-15T22:54:33Z",
+          "block": 14
+        },
+        {
+          "p50_us": 2021.4,
+          "p99_us": 9137.3,
+          "rps": 455.2604874575486,
+          "utc": "2026-12-15T22:55:09Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 3539.9,
+        "p90": 5931.2,
+        "p99": 14756.8,
+        "mean": 3937.507
+      },
+      "throughput_mb_per_s": 266.11636777187294,
+      "throughput_counts_both_directions": false,
+      "rps": 253.78834511935517,
+      "cpu_us_per_op": 6982.023458748867,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 86.205,
+      "system_cpu_busy_cores": 13.7928,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.803,
+        "p50_ms": 1.803,
+        "p99_ms": 1.803,
+        "max_ms": 1.803
+      },
+      "ops": 22788,
+      "repetitions_detail": [
+        {
+          "p50_us": 3834.1,
+          "p99_us": 23086.9,
+          "rps": 211.6111282722733,
+          "utc": "2026-12-15T22:53:23Z",
+          "block": 14
+        },
+        {
+          "p50_us": 3539.9,
+          "p99_us": 14756.8,
+          "rps": 253.78834511935517,
+          "utc": "2026-12-15T22:53:58Z",
+          "block": 14
+        },
+        {
+          "p50_us": 3087.1,
+          "p99_us": 11852.2,
+          "rps": 294.0832117512772,
+          "utc": "2026-12-15T22:55:44Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 8919.4,
+        "p90": 19245.6,
+        "p99": 66005.7,
+        "mean": 11795.588
+      },
+      "throughput_mb_per_s": 887.8253961378914,
+      "throughput_counts_both_directions": false,
+      "rps": 846.6962777499117,
+      "cpu_us_per_op": 4116.817931793179,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 98.655,
+      "system_cpu_busy_cores": 15.7848,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 82.221,
+        "p50_ms": 56.191,
+        "p99_ms": 79.187,
+        "max_ms": 82.221
+      },
+      "shm_impl": "plugin",
+      "ops": 81204,
+      "repetitions_detail": [
+        {
+          "p50_us": 8919.4,
+          "p99_us": 66005.7,
+          "rps": 846.6962777499117,
+          "utc": "2026-12-15T22:56:24Z",
+          "block": 14
+        },
+        {
+          "p50_us": 9063.2,
+          "p99_us": 74747.8,
+          "rps": 769.1117470813728,
+          "utc": "2026-12-15T22:58:18Z",
+          "block": 14
+        },
+        {
+          "p50_us": 8230.1,
+          "p99_us": 26480.7,
+          "rps": 1088.753703738631,
+          "utc": "2026-12-15T22:59:00Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 8738,
+        "p90": 15978.5,
+        "p99": 40920.7,
+        "mean": 10485.519
+      },
+      "throughput_mb_per_s": 999.5930076797033,
+      "throughput_counts_both_directions": false,
+      "rps": 953.2861782834085,
+      "cpu_us_per_op": 4653.37760756193,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 95.269,
+      "system_cpu_busy_cores": 15.24304,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 5.355,
+        "p50_ms": 2.227,
+        "p99_ms": 4.264,
+        "max_ms": 4.635
+      },
+      "ops": 87835,
+      "repetitions_detail": [
+        {
+          "p50_us": 8660,
+          "p99_us": 28749.7,
+          "rps": 1022.3270155545323,
+          "utc": "2026-12-15T22:57:00Z",
+          "block": 14
+        },
+        {
+          "p50_us": 8738,
+          "p99_us": 40920.7,
+          "rps": 953.2861782834085,
+          "utc": "2026-12-15T22:57:35Z",
+          "block": 14
+        },
+        {
+          "p50_us": 8850.5,
+          "p99_us": 41099.1,
+          "rps": 950.9797680103745,
+          "utc": "2026-12-15T22:59:35Z",
+          "block": 14
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 18639.1,
+        "p90": 22389,
+        "p99": 32667.2,
+        "mean": 18205.899
+      },
+      "throughput_mb_per_s": 230.36696212963162,
+      "throughput_counts_both_directions": false,
+      "rps": 54.92376378289023,
+      "cpu_us_per_op": 31239.035087719298,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 66.387,
+      "system_cpu_busy_cores": 10.62192,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 2.601,
+        "p50_ms": 2.601,
+        "p99_ms": 2.601,
+        "max_ms": 2.601
+      },
+      "ops": 4865,
+      "repetitions_detail": [
+        {
+          "p50_us": 18639.1,
+          "p99_us": 28277.6,
+          "rps": 54.92376378289023,
+          "utc": "2026-12-15T23:15:37Z",
+          "block": 15
+        },
+        {
+          "p50_us": 16217.1,
+          "p99_us": 32667.2,
+          "rps": 59.715880372029936,
+          "utc": "2026-12-15T23:17:24Z",
+          "block": 15
+        },
+        {
+          "p50_us": 19100.6,
+          "p99_us": 52643.2,
+          "rps": 47.486179938765154,
+          "utc": "2026-12-15T23:17:59Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 13689.6,
+        "p90": 21775.9,
+        "p99": 46049.2,
+        "mean": 15029.25
+      },
+      "throughput_mb_per_s": 279.02489240976627,
+      "throughput_counts_both_directions": false,
+      "rps": 66.52471838230282,
+      "cpu_us_per_op": 21942.322144288577,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 73.611,
+      "system_cpu_busy_cores": 11.77776,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 24.795,
+        "p50_ms": 24.795,
+        "p99_ms": 24.795,
+        "max_ms": 24.795
+      },
+      "shm_impl": "plugin",
+      "ops": 5993,
+      "repetitions_detail": [
+        {
+          "p50_us": 15379,
+          "p99_us": 53460.8,
+          "rps": 60.47079865133127,
+          "utc": "2026-12-15T23:16:13Z",
+          "block": 15
+        },
+        {
+          "p50_us": 13689.6,
+          "p99_us": 46049.2,
+          "rps": 66.52471838230282,
+          "utc": "2026-12-15T23:16:49Z",
+          "block": 15
+        },
+        {
+          "p50_us": 13131.2,
+          "p99_us": 29635.1,
+          "rps": 72.71139872805037,
+          "utc": "2026-12-15T23:18:35Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 46898.4,
+        "p90": 93706.3,
+        "p99": 329250.9,
+        "mean": 62699.606
+      },
+      "throughput_mb_per_s": 666.3938813487987,
+      "throughput_counts_both_directions": false,
+      "rps": 158.8806823131558,
+      "cpu_us_per_op": 23647.231543624162,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 97.302,
+      "system_cpu_busy_cores": 15.568320000000002,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 5.083,
+        "p50_ms": 3.797,
+        "p99_ms": 4.468,
+        "max_ms": 5.083
+      },
+      "ops": 14263,
+      "repetitions_detail": [
+        {
+          "p50_us": 55146.1,
+          "p99_us": 329250.9,
+          "rps": 144.96947914560923,
+          "utc": "2026-12-15T23:19:12Z",
+          "block": 15
+        },
+        {
+          "p50_us": 46898.4,
+          "p99_us": 271644.9,
+          "rps": 168.58240862865065,
+          "utc": "2026-12-15T23:21:20Z",
+          "block": 15
+        },
+        {
+          "p50_us": 41648.7,
+          "p99_us": 466287.8,
+          "rps": 158.8806823131558,
+          "utc": "2026-12-15T23:21:58Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "unary",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 47968.3,
+        "p90": 91842.8,
+        "p99": 383266.8,
+        "mean": 66433.727
+      },
+      "throughput_mb_per_s": 631.1616423493426,
+      "throughput_counts_both_directions": false,
+      "rps": 150.48066195233883,
+      "cpu_us_per_op": 22376.629946043166,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 98.129,
+      "system_cpu_busy_cores": 15.70064,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 134.501,
+        "p50_ms": 64.506,
+        "p99_ms": 109.696,
+        "max_ms": 133.928
+      },
+      "shm_impl": "plugin",
+      "ops": 13857,
+      "repetitions_detail": [
+        {
+          "p50_us": 47951,
+          "p99_us": 383266.8,
+          "rps": 148.1180006294349,
+          "utc": "2026-12-15T23:19:59Z",
+          "block": 15
+        },
+        {
+          "p50_us": 47968.3,
+          "p99_us": 307403.9,
+          "rps": 162.75492046684047,
+          "utc": "2026-12-15T23:20:42Z",
+          "block": 15
+        },
+        {
+          "p50_us": 48179.3,
+          "p99_us": 446865.9,
+          "rps": 150.48066195233883,
+          "utc": "2026-12-15T23:22:41Z",
+          "block": 15
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 551.1,
+        "p99": 2072.4,
+        "mean": 144.065
+      },
+      "throughput_mb_per_s": 113.25437455779897,
+      "throughput_counts_both_directions": false,
+      "rps": 6912.498447131285,
+      "cpu_us_per_op": 255.03088323219387,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 72.974,
+      "system_cpu_busy_cores": 11.67584,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 32.198,
+        "p50_ms": 32.198,
+        "p99_ms": 32.198,
+        "max_ms": 32.198
+      },
+      "shm_impl": "plugin",
+      "ops": 583831,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2072.4,
+          "rps": 7078.268326994384,
+          "utc": "2026-12-15T23:23:24Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2071,
+          "rps": 6912.498447131285,
+          "utc": "2026-12-15T23:25:10Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2101.1,
+          "rps": 5464.941073777388,
+          "utc": "2026-12-15T23:25:45Z",
+          "block": 16
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 616.4,
+        "p99": 2065.8,
+        "mean": 263.487
+      },
+      "throughput_mb_per_s": 62.02492109971379,
+      "throughput_counts_both_directions": false,
+      "rps": 3785.700750714953,
+      "cpu_us_per_op": 339.1924962807116,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 79.039,
+      "system_cpu_busy_cores": 12.64624,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.302,
+        "p50_ms": 1.302,
+        "p99_ms": 1.302,
+        "max_ms": 1.302
+      },
+      "ops": 352979,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2126.4,
+          "rps": 3418.4297356933525,
+          "utc": "2026-12-15T23:23:59Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2056.7,
+          "rps": 3785.700750714953,
+          "utc": "2026-12-15T23:24:34Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2065.8,
+          "rps": 4557.71066193451,
+          "utc": "2026-12-15T23:26:21Z",
+          "block": 16
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 1123.5,
+        "p99": 3269.1,
+        "mean": 393.463
+      },
+      "throughput_mb_per_s": 414.831059477921,
+      "throughput_counts_both_directions": false,
+      "rps": 25319.27853258795,
+      "cpu_us_per_op": 123.04507366446212,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 90.489,
+      "system_cpu_busy_cores": 14.478240000000001,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 66.499,
+        "p50_ms": 51.551,
+        "p99_ms": 63.733,
+        "max_ms": 66.499
+      },
+      "shm_impl": "plugin",
+      "ops": 2325943,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 6401.7,
+          "rps": 16100.866683286358,
+          "utc": "2026-12-15T23:27:02Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 3269.1,
+          "rps": 25319.27853258795,
+          "utc": "2026-12-15T23:28:53Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 1851.7,
+          "rps": 35775.28501310109,
+          "utc": "2026-12-15T23:29:32Z",
+          "block": 16
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 16384,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 1281.5,
+        "p99": 4226.8,
+        "mean": 479.526
+      },
+      "throughput_mb_per_s": 340.3856584232852,
+      "throughput_counts_both_directions": false,
+      "rps": 20775.49184712434,
+      "cpu_us_per_op": 190.644650328179,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 94.062,
+      "system_cpu_busy_cores": 15.04992,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 5.049,
+        "p50_ms": 5.041,
+        "p99_ms": 5.049,
+        "max_ms": 5.049
+      },
+      "ops": 1999544,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2480,
+          "rps": 28352.376408613614,
+          "utc": "2026-12-15T23:27:38Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 5669.9,
+          "rps": 17394.35964513088,
+          "utc": "2026-12-15T23:28:13Z",
+          "block": 16
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 4226.8,
+          "rps": 20775.49184712434,
+          "utc": "2026-12-15T23:30:07Z",
+          "block": 16
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 2013.6,
+        "p99": 2397,
+        "mean": 418.092
+      },
+      "throughput_mb_per_s": 156.4768422323601,
+      "throughput_counts_both_directions": false,
+      "rps": 2387.6471287896743,
+      "cpu_us_per_op": 677.6125704874099,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 66.989,
+      "system_cpu_busy_cores": 10.718240000000002,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.76,
+        "p50_ms": 1.76,
+        "p99_ms": 1.76,
+        "max_ms": 1.76
+      },
+      "ops": 201248,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2123.5,
+          "rps": 2706.9551801540742,
+          "utc": "2026-12-15T23:45:50Z",
+          "block": 17
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2397,
+          "rps": 2387.6471287896743,
+          "utc": "2026-12-15T23:47:36Z",
+          "block": 17
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 4647,
+          "rps": 1612.2447823407892,
+          "utc": "2026-12-15T23:48:11Z",
+          "block": 17
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 0,
+        "p90": 624.8,
+        "p99": 2091.4,
+        "mean": 246.365
+      },
+      "throughput_mb_per_s": 265.187987287287,
+      "throughput_counts_both_directions": false,
+      "rps": 4046.4475599256443,
+      "cpu_us_per_op": 493.57681063943676,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 76.871,
+      "system_cpu_busy_cores": 12.29936,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 31.79,
+        "p50_ms": 31.79,
+        "p99_ms": 31.79,
+        "max_ms": 31.79
+      },
+      "shm_impl": "plugin",
+      "ops": 342709,
+      "repetitions_detail": [
+        {
+          "p50_us": 0,
+          "p99_us": 2525,
+          "rps": 3158.4506983586944,
+          "utc": "2026-12-15T23:46:25Z",
+          "block": 17
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2091.4,
+          "rps": 4046.4475599256443,
+          "utc": "2026-12-15T23:47:01Z",
+          "block": 17
+        },
+        {
+          "p50_us": 0,
+          "p99_us": 2077.7,
+          "rps": 4215.062491991997,
+          "utc": "2026-12-15T23:48:47Z",
+          "block": 17
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 622.9,
+        "p90": 2412.6,
+        "p99": 7810.7,
+        "mean": 1114.184
+      },
+      "throughput_mb_per_s": 586.3216617431729,
+      "throughput_counts_both_directions": false,
+      "rps": 8946.558559313551,
+      "cpu_us_per_op": 454.5660899567311,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 90.1,
+      "system_cpu_busy_cores": 14.415999999999999,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 4.872,
+        "p50_ms": 3.702,
+        "p99_ms": 4.269,
+        "max_ms": 4.305
+      },
+      "ops": 701302,
+      "repetitions_detail": [
+        {
+          "p50_us": 622.9,
+          "p99_us": 22175.6,
+          "rps": 5302.133001369699,
+          "utc": "2026-12-15T23:49:22Z",
+          "block": 17
+        },
+        {
+          "p50_us": 621,
+          "p99_us": 7810.7,
+          "rps": 9075.257560237002,
+          "utc": "2026-12-15T23:51:19Z",
+          "block": 17
+        },
+        {
+          "p50_us": 643.3,
+          "p99_us": 7020.2,
+          "rps": 8946.558559313551,
+          "utc": "2026-12-15T23:51:55Z",
+          "block": 17
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 65536,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 587.6,
+        "p90": 1771.3,
+        "p99": 5418.5,
+        "mean": 753.142
+      },
+      "throughput_mb_per_s": 867.3858951326981,
+      "throughput_counts_both_directions": false,
+      "rps": 13235.258409617587,
+      "cpu_us_per_op": 234.64701829500856,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 95.978,
+      "system_cpu_busy_cores": 15.35648,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 120.671,
+        "p50_ms": 95.895,
+        "p99_ms": 113.74,
+        "max_ms": 120.03
+      },
+      "shm_impl": "plugin",
+      "ops": 1161239,
+      "repetitions_detail": [
+        {
+          "p50_us": 585.4,
+          "p99_us": 5403.8,
+          "rps": 13519.832131121364,
+          "utc": "2026-12-15T23:50:02Z",
+          "block": 17
+        },
+        {
+          "p50_us": 587.6,
+          "p99_us": 5418.5,
+          "rps": 13235.258409617587,
+          "utc": "2026-12-15T23:50:44Z",
+          "block": 17
+        },
+        {
+          "p50_us": 587.8,
+          "p99_us": 6660.3,
+          "rps": 11876.037878165289,
+          "utc": "2026-12-15T23:52:36Z",
+          "block": 17
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 549.4,
+        "p90": 1776.9,
+        "p99": 2530.6,
+        "mean": 550.543
+      },
+      "throughput_mb_per_s": 475.3416638715251,
+      "throughput_counts_both_directions": false,
+      "rps": 1813.2845454083447,
+      "cpu_us_per_op": 1099.826325075351,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 66.247,
+      "system_cpu_busy_cores": 10.59952,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 31.284,
+        "p50_ms": 31.284,
+        "p99_ms": 31.284,
+        "max_ms": 31.284
+      },
+      "shm_impl": "plugin",
+      "ops": 157882,
+      "repetitions_detail": [
+        {
+          "p50_us": 549.2,
+          "p99_us": 2530.6,
+          "rps": 1813.2845454083447,
+          "utc": "2026-12-15T23:53:18Z",
+          "block": 18
+        },
+        {
+          "p50_us": 567.8,
+          "p99_us": 4297.8,
+          "rps": 1490.0248651730374,
+          "utc": "2026-12-15T23:55:04Z",
+          "block": 18
+        },
+        {
+          "p50_us": 549.4,
+          "p99_us": 2245.1,
+          "rps": 1957.689224184244,
+          "utc": "2026-12-15T23:55:39Z",
+          "block": 18
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 603.1,
+        "p90": 2034,
+        "p99": 4820.1,
+        "mean": 996.38
+      },
+      "throughput_mb_per_s": 262.83131222518136,
+      "throughput_counts_both_directions": false,
+      "rps": 1002.6218880660299,
+      "cpu_us_per_op": 1919.084276214189,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 70.555,
+      "system_cpu_busy_cores": 11.288800000000002,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.733,
+        "p50_ms": 1.733,
+        "p99_ms": 1.733,
+        "max_ms": 1.733
+      },
+      "ops": 85952,
+      "repetitions_detail": [
+        {
+          "p50_us": 1146,
+          "p99_us": 6672.5,
+          "rps": 804.5741674565481,
+          "utc": "2026-12-15T23:53:53Z",
+          "block": 18
+        },
+        {
+          "p50_us": 587.3,
+          "p99_us": 3082.7,
+          "rps": 1057.4908188206502,
+          "utc": "2026-12-15T23:54:28Z",
+          "block": 18
+        },
+        {
+          "p50_us": 603.1,
+          "p99_us": 4820.1,
+          "rps": 1002.6218880660299,
+          "utc": "2026-12-15T23:56:15Z",
+          "block": 18
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1220.5,
+        "p90": 3148.8,
+        "p99": 10773,
+        "mean": 1744.82
+      },
+      "throughput_mb_per_s": 1499.2691316533737,
+      "throughput_counts_both_directions": false,
+      "rps": 5719.257856954093,
+      "cpu_us_per_op": 646.8497118239507,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 95.262,
+      "system_cpu_busy_cores": 15.24192,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 103.681,
+        "p50_ms": 65.144,
+        "p99_ms": 101.409,
+        "max_ms": 103.681
+      },
+      "shm_impl": "plugin",
+      "ops": 494298,
+      "repetitions_detail": [
+        {
+          "p50_us": 1253.3,
+          "p99_us": 9010.8,
+          "rps": 5807.340802142007,
+          "utc": "2026-12-15T23:56:54Z",
+          "block": 18
+        },
+        {
+          "p50_us": 1218,
+          "p99_us": 10773,
+          "rps": 5719.257856954093,
+          "utc": "2026-12-15T23:58:45Z",
+          "block": 18
+        },
+        {
+          "p50_us": 1220.5,
+          "p99_us": 15735.5,
+          "rps": 4930.031866411052,
+          "utc": "2026-12-15T23:59:25Z",
+          "block": 18
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 262144,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2043.2,
+        "p90": 6934.9,
+        "p99": 20665.8,
+        "mean": 3446.246
+      },
+      "throughput_mb_per_s": 759.9164369360072,
+      "throughput_counts_both_directions": false,
+      "rps": 2898.8511540832797,
+      "cpu_us_per_op": 1208.3553177055853,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 96.368,
+      "system_cpu_busy_cores": 15.41888,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 4.533,
+        "p50_ms": 3.888,
+        "p99_ms": 4.533,
+        "max_ms": 4.533
+      },
+      "ops": 280060,
+      "repetitions_detail": [
+        {
+          "p50_us": 2026,
+          "p99_us": 9480.4,
+          "rps": 4219.38623597096,
+          "utc": "2026-12-15T23:57:30Z",
+          "block": 18
+        },
+        {
+          "p50_us": 2380.2,
+          "p99_us": 20665.8,
+          "rps": 2898.8511540832797,
+          "utc": "2026-12-15T23:58:05Z",
+          "block": 18
+        },
+        {
+          "p50_us": 2043.2,
+          "p99_us": 47465.8,
+          "rps": 2209.569148172538,
+          "utc": "2026-12-16T00:00:00Z",
+          "block": 18
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 2038.1,
+        "p90": 4046.1,
+        "p99": 7571,
+        "mean": 2470.877
+      },
+      "throughput_mb_per_s": 424.2077099414154,
+      "throughput_counts_both_directions": false,
+      "rps": 404.5559977926401,
+      "cpu_us_per_op": 5320.385126162018,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 63.643,
+      "system_cpu_busy_cores": 10.18288,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.611,
+        "p50_ms": 1.611,
+        "p99_ms": 1.611,
+        "max_ms": 1.611
+      },
+      "ops": 31936,
+      "repetitions_detail": [
+        {
+          "p50_us": 2038.1,
+          "p99_us": 7571,
+          "rps": 404.5559977926401,
+          "utc": "2026-12-16T00:15:51Z",
+          "block": 19
+        },
+        {
+          "p50_us": 2032.4,
+          "p99_us": 7566.6,
+          "rps": 408.84236590691904,
+          "utc": "2026-12-16T00:17:37Z",
+          "block": 19
+        },
+        {
+          "p50_us": 3059.7,
+          "p99_us": 19321.9,
+          "rps": 250.74495894409267,
+          "utc": "2026-12-16T00:18:13Z",
+          "block": 19
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 1918.8,
+        "p90": 3049.6,
+        "p99": 9480.9,
+        "mean": 2007.628
+      },
+      "throughput_mb_per_s": 521.989039635705,
+      "throughput_counts_both_directions": false,
+      "rps": 497.8075405461359,
+      "cpu_us_per_op": 2770.5764200298954,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 77.415,
+      "system_cpu_busy_cores": 12.386400000000002,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 41.231,
+        "p50_ms": 41.231,
+        "p99_ms": 41.231,
+        "max_ms": 41.231
+      },
+      "shm_impl": "plugin",
+      "ops": 43233,
+      "repetitions_detail": [
+        {
+          "p50_us": 1918.8,
+          "p99_us": 9480.9,
+          "rps": 497.8075405461359,
+          "utc": "2026-12-16T00:16:26Z",
+          "block": 19
+        },
+        {
+          "p50_us": 2018.5,
+          "p99_us": 13544.8,
+          "rps": 407.8756930846042,
+          "utc": "2026-12-16T00:17:02Z",
+          "block": 19
+        },
+        {
+          "p50_us": 1818.8,
+          "p99_us": 8961.9,
+          "rps": 535.1541908012674,
+          "utc": "2026-12-16T00:18:48Z",
+          "block": 19
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 6172.9,
+        "p90": 13576.8,
+        "p99": 39724.5,
+        "mean": 7869.811
+      },
+      "throughput_mb_per_s": 1330.8629428791057,
+      "throughput_counts_both_directions": false,
+      "rps": 1269.2098072806414,
+      "cpu_us_per_op": 3889.831392177624,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 96.649,
+      "system_cpu_busy_cores": 15.46384,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 7.469,
+        "p50_ms": 3.425,
+        "p99_ms": 6.864,
+        "max_ms": 6.864
+      },
+      "ops": 109004,
+      "repetitions_detail": [
+        {
+          "p50_us": 6042.2,
+          "p99_us": 32139.6,
+          "rps": 1315.2089312420082,
+          "utc": "2026-12-16T00:19:24Z",
+          "block": 19
+        },
+        {
+          "p50_us": 6172.9,
+          "p99_us": 39724.5,
+          "rps": 1269.2098072806414,
+          "utc": "2026-12-16T00:21:20Z",
+          "block": 19
+        },
+        {
+          "p50_us": 6672.7,
+          "p99_us": 59940.6,
+          "rps": 1033.1938768568948,
+          "utc": "2026-12-16T00:21:56Z",
+          "block": 19
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 1048576,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 6114.7,
+        "p90": 12932,
+        "p99": 46718.2,
+        "mean": 8010.37
+      },
+      "throughput_mb_per_s": 1307.3048624045077,
+      "throughput_counts_both_directions": false,
+      "rps": 1246.7430709881855,
+      "cpu_us_per_op": 3353.8580999563624,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 99.092,
+      "system_cpu_busy_cores": 15.85472,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 77.068,
+        "p50_ms": 57.055,
+        "p99_ms": 73.972,
+        "max_ms": 76.403
+      },
+      "shm_impl": "plugin",
+      "ops": 107672,
+      "repetitions_detail": [
+        {
+          "p50_us": 6250.5,
+          "p99_us": 66090.7,
+          "rps": 1041.1612172791401,
+          "utc": "2026-12-16T00:20:04Z",
+          "block": 19
+        },
+        {
+          "p50_us": 5931.4,
+          "p99_us": 46718.2,
+          "rps": 1246.7430709881855,
+          "utc": "2026-12-16T00:20:44Z",
+          "block": 19
+        },
+        {
+          "p50_us": 6114.7,
+          "p99_us": 33815.8,
+          "rps": 1297.553709737265,
+          "utc": "2026-12-16T00:22:36Z",
+          "block": 19
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 12527.1,
+        "p90": 18160.4,
+        "p99": 28054.9,
+        "mean": 12793.348
+      },
+      "throughput_mb_per_s": 327.7737042296107,
+      "throughput_counts_both_directions": false,
+      "rps": 78.14734082927959,
+      "cpu_us_per_op": 17803.837953091683,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 80.749,
+      "system_cpu_busy_cores": 12.919839999999999,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 38.531,
+        "p50_ms": 38.531,
+        "p99_ms": 38.531,
+        "max_ms": 38.531
+      },
+      "shm_impl": "plugin",
+      "ops": 6864,
+      "repetitions_detail": [
+        {
+          "p50_us": 13087.1,
+          "p99_us": 38920.1,
+          "rps": 70.91105780637443,
+          "utc": "2026-12-16T00:23:23Z",
+          "block": 20
+        },
+        {
+          "p50_us": 12527.1,
+          "p99_us": 22686.8,
+          "rps": 79.68378169429916,
+          "utc": "2026-12-16T00:25:09Z",
+          "block": 20
+        },
+        {
+          "p50_us": 12240.2,
+          "p99_us": 28054.9,
+          "rps": 78.14734082927959,
+          "utc": "2026-12-16T00:25:45Z",
+          "block": 20
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 1,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 1,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 14764.3,
+        "p90": 20451.1,
+        "p99": 29016.5,
+        "mean": 15174.401
+      },
+      "throughput_mb_per_s": 276.28349249798936,
+      "throughput_counts_both_directions": false,
+      "rps": 65.87111771058782,
+      "cpu_us_per_op": 24676.28761574074,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 75.83,
+      "system_cpu_busy_cores": 12.1328,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 1,
+        "total_ms": 1.748,
+        "p50_ms": 1.748,
+        "p99_ms": 1.748,
+        "max_ms": 1.748
+      },
+      "ops": 5952,
+      "repetitions_detail": [
+        {
+          "p50_us": 13189.2,
+          "p99_us": 29016.5,
+          "rps": 74.88789811566451,
+          "utc": "2026-12-16T00:23:58Z",
+          "block": 20
+        },
+        {
+          "p50_us": 15368,
+          "p99_us": 47772.4,
+          "rps": 57.5628374321538,
+          "utc": "2026-12-16T00:24:33Z",
+          "block": 20
+        },
+        {
+          "p50_us": 14764.3,
+          "p99_us": 26831,
+          "rps": 65.87111771058782,
+          "utc": "2026-12-16T00:26:20Z",
+          "block": 20
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "shm",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": true,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 41607.8,
+        "p90": 88249,
+        "p99": 308635.4,
+        "mean": 56178.949
+      },
+      "throughput_mb_per_s": 745.6211476152229,
+      "throughput_counts_both_directions": false,
+      "rps": 177.7699345624978,
+      "cpu_us_per_op": 20257.879007426192,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 99.567,
+      "system_cpu_busy_cores": 15.930719999999999,
+      "ring_bytes": 67108864,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": null,
+        "max_frame": 16384,
+        "notes": "SHM/H2-1 values reported by the transport (shmsc.CurrentSettings) in the driver process, which has the same SHM_* environment as benchmain",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 71.872,
+        "p50_ms": 50.627,
+        "p99_ms": 65.501,
+        "max_ms": 71.872
+      },
+      "shm_impl": "plugin",
+      "ops": 15931,
+      "repetitions_detail": [
+        {
+          "p50_us": 41607.8,
+          "p99_us": 258587.2,
+          "rps": 182.48668567754189,
+          "utc": "2026-12-16T00:27:04Z",
+          "block": 20
+        },
+        {
+          "p50_us": 43435.3,
+          "p99_us": 345132,
+          "rps": 168.57371433765184,
+          "utc": "2026-12-16T00:29:03Z",
+          "block": 20
+        },
+        {
+          "p50_us": 40751.7,
+          "p99_us": 308635.4,
+          "rps": 177.7699345624978,
+          "utc": "2026-12-16T00:29:47Z",
+          "block": 20
+        }
+      ]
+    },
+    {
+      "workload": "streaming",
+      "transport": "uds",
+      "payload_bytes": 4194304,
+      "concurrency": 10,
+      "arm": "equal",
+      "concurrency_model": "clients",
+      "connections": 10,
+      "shm_single_stream": false,
+      "warmup_s": 5,
+      "duration_s": 30,
+      "repetitions": 3,
+      "latency_us": {
+        "p50": 33258.5,
+        "p90": 52788.2,
+        "p99": 80830.7,
+        "mean": 36031.298
+      },
+      "throughput_mb_per_s": 1163.5801361512295,
+      "throughput_counts_both_directions": false,
+      "rps": 277.41912273197875,
+      "cpu_us_per_op": 20617.570244956773,
+      "rss_peak_mb": null,
+      "system_cpu_percent": 98.881,
+      "system_cpu_busy_cores": 15.82096,
+      "ring_bytes": 0,
+      "stream_window_bytes": 33554432,
+      "max_frame_bytes": 16384,
+      "http2": {
+        "connection_window": 2147483647,
+        "dynamic_window_sizing": false,
+        "hpack_dynamic_table": 4096,
+        "max_concurrent_streams_per_connection": 2,
+        "max_frame": 16384,
+        "notes": "Configured values passed to benchmain (it cannot read them back). grfcbench reads the identical UDS configuration back from the wire; see its http2 blocks. Both arms keep benchmain's server stream limit, calls+1 per connection.",
+        "stream_window": 33554432
+      },
+      "connect": {
+        "mode": "concurrent",
+        "connections": 10,
+        "total_ms": 7.562,
+        "p50_ms": 5.66,
+        "p99_ms": 6.453,
+        "max_ms": 6.918
+      },
+      "ops": 21455,
+      "repetitions_detail": [
+        {
+          "p50_us": 42203.7,
+          "p99_us": 567263.3,
+          "rps": 146.05973250391423,
+          "utc": "2026-12-16T00:27:43Z",
+          "block": 20
+        },
+        {
+          "p50_us": 32074.9,
+          "p99_us": 75992.3,
+          "rps": 289.47314954180905,
+          "utc": "2026-12-16T00:28:21Z",
+          "block": 20
+        },
+        {
+          "p50_us": 33258.5,
+          "p99_us": 80830.7,
+          "rps": 277.41912273197875,
+          "utc": "2026-12-16T00:30:24Z",
+          "block": 20
+        }
+      ]
+    }
+  ],
+  "complete": true,
+  "blocks_started_utc": [
+    "2026-12-15T19:50:30Z",
+    "2026-12-15T19:57:41Z",
+    "2026-12-15T20:19:15Z",
+    "2026-12-15T20:26:26Z",
+    "2026-12-15T20:48:05Z",
+    "2026-12-15T20:55:21Z",
+    "2026-12-15T21:16:55Z",
+    "2026-12-15T21:24:06Z",
+    "2026-12-15T21:45:44Z",
+    "2026-12-15T21:52:57Z",
+    "2026-12-15T22:14:51Z",
+    "2026-12-15T22:22:18Z",
+    "2026-12-15T22:44:45Z",
+    "2026-12-15T22:52:12Z",
+    "2026-12-15T23:15:02Z",
+    "2026-12-15T23:22:48Z",
+    "2026-12-15T23:45:14Z",
+    "2026-12-15T23:52:43Z",
+    "2026-12-16T00:15:16Z",
+    "2026-12-16T00:22:47Z"
+  ],
+  "skipped": [],
+  "remeasured": [],
+  "shm_impl": "plugin",
+  "impl_dirty": false,
+  "host_kind": "vm",
+  "host_note": "Azure VM, AMD EPYC 7763, 8 physical / 16 logical cores, 64 GB, Windows 11 26300; host otherwise idle",
+  "clock_resolution_ns": 100,
+  "leftover_segments": []
+}

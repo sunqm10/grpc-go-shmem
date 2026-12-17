@@ -2,8 +2,10 @@
 
 Review guide for the round that ports the SHM transport to v1.86.0, makes
 the plugin the headline, aligns the benchmark definitions with .NET, and
-verifies the .NET defect classes on Go (T0-T4). The full measurement runs on
-bare-metal Linux together with .NET; this round ran Windows smoke only.
+verifies the .NET defect classes on Go (T0-T4). The citable measurement runs
+on bare-metal Linux together with .NET; this round ran Windows smoke, then
+full preview runs on the Windows VM and WSL2 ("Full preview runs" below,
+not citable) which found a Windows scaling defect (finding 8).
 
 ## Branches (pushed to `myfork`, no PR)
 
@@ -153,6 +155,14 @@ and mono; outputs in the commit messages).
    setup deadline + 1 s drain, and a listener stalled past that can hand a
    late ACCEPT to the next client; clients (not the listener) create
    `.lock`. v3 fixes both.
+8. **Windows: SHM does not scale with many connections** (found in the
+   full preview run, see below). Every data-path wait is a blocking
+   `windows.WaitForSingleObject` (`engine/shm_event_windows.go`), outside
+   Go's netpoller, so each waiting connection holds an OS thread and P
+   hand-off goes through sysmon. Linux waits on eventfd through netpoll and
+   scales. Fix direction: put the Windows waits on the runtime's IOCP
+   (e.g. `RegisterWaitForSingleObject` posting to a completion port, or one
+   waiter thread multiplexing a connection set with `WaitForMultipleObjects`).
 
 ## New environment variables and switches
 
@@ -196,6 +206,81 @@ UDS streaming 1 B c1 (multiplexed 52 us vs clients 40 us) and the
 informational rule 2 showed default 190 us vs equal 52 us for the same cell -
 2 s single repetitions of an in-process harness under WSL2, so not
 conclusive; watch this cell in the full run.
+
+## Full preview runs (2026-12-14 to 12-17) - not citable
+
+Data in `results/2026-12-preview/` (see its README). Same driver and
+contract as the citable run; the host is an Azure VM (EPYC 7763, 8 cores /
+16 threads) and, for Linux, WSL2 nested inside it.
+
+- **Windows**: presets default, spin, frame16k (both suites, both arms) and
+  `--impl mono`: 14 files, every cell, ~4,300 repetitions, 0 failed calls,
+  0 leftover segments, clean tree, go1.27.4.
+- **WSL2 Linux**: default preset (both suites, both arms): every cell, 0
+  failed calls, 0 leftover segments; `wake.observed = eventfd` everywhere
+  with non-zero eventfd syscall counts. spin/frame16k/mono were not run on
+  WSL2 (stopped by decision: nested virtualization, the Linux VM run redoes
+  them).
+- Incidents, all handled by the driver's guards: WinGet upgraded the
+  installed Go 1.27.4 -> 1.27.5 mid-run; the toolchain check stopped the run
+  (no mixed data) and the driver now pins Go (`--go`, `44c0df882`). A host
+  reboot split the WSL2 run; eight cells measured before it ran ~35% slower
+  for both transports and were re-measured in both arms (`remeasured`).
+  The re-measurement came out in between (multiplexed c1 UDS 698 -> 587 us;
+  the same single-connection case in the clients model measured 449 us a
+  day earlier): the nested VM drifts 20-35% over hours, so the check still
+  flags those c1 pairs. SHM/UDS ratios, measured back to back within a
+  cell, are stable across the drift (c1: 0.72 multiplexed, 0.69 clients) -
+  read the WSL2 data as ratios, not absolute values.
+
+Findings (p50, SHM/UDS ratio < 1 = SHM faster; arm `default` unless noted):
+
+1. **Windows SHM collapses with many connections** (finding 8 above).
+   Unary 1 B, clients model (N connections, one call each):
+
+   | c | Windows SHM / UDS | WSL2 Linux SHM / UDS |
+   |---|---|---|
+   | 10 | 107 / 347 us (0.31) | 562 / 855 us (0.66) |
+   | 100 | **2,966 / 905 us (3.28)** | 715 / 1,671 us (0.43) |
+   | 1000 | **44,121 / 8,915 us (4.95)** | 8,798 / 8,461 us (1.04) |
+
+   Same in the official harness (Windows clients c100: SHM 8.0 ms vs UDS
+   0.63 ms; Linux: 0.95 vs 0.73 ms). The signature is waiting, not work:
+   at c100 the SHM run used 35% of the machine (5.6 busy cores) against
+   86% for UDS, with three identical repetitions (2,963/2,973/2,966 us).
+   Multiplexed (one connection) does not show it (c1000: 1.42).
+2. **Linux: SHM is faster than UDS almost everywhere**: 0.2-0.8 across
+   payloads and concurrency, both models, with lower CPU per call (e.g.
+   unary 1 MiB c10 clients 3.2 vs 9.0 ms, 3.1 vs 8.2 ms CPU/call); parity at
+   clients c1000 (1.0-1.1). One cell above 1: streaming multiplexed 16 KiB
+   c100 (1.68).
+3. **Equal HTTP/2 settings do not remove the advantage** (Doug's point 2):
+   with SHM on 16 KiB frames (frame16k) and UDS on the same windows (equal
+   arm), Windows SHM stays at 0.37-0.78 of UDS for 16 KiB-4 MiB (one cell
+   0.97: streaming 4 MiB c1), with lower CPU per call.
+4. **The large frame matters for large messages**: frame16k vs the
+   profile's 2^24-1 costs SHM 1.3-2.7x at 16 KiB-1 MiB and 6-8.7x at 4 MiB
+   (c1), plus more CPU.
+5. **Spin should stay off** (Doug's point 5): `SHM_SPIN_ITERS=2000` makes
+   unary 10-27% slower and doubles machine CPU at c1 (19% -> 45%); it helps
+   only small streaming at c10-c100 (0.5-0.9x) at 95-100% machine CPU, and it is
+   bimodal per process pair (streaming c1: 18 us when the spin hits, ~80 us
+   when it misses, varying between repetitions of one cell).
+6. **Plugin vs mono** (reference): mono is 1.2-2x slower than the plugin and
+   uses 77-98% of the machine where the plugin uses 19-60%, with no spin
+   configured in either; not investigated further (mono is reference only).
+7. **grpc-go's BDP estimator** (UDS, why the equal arm pins windows):
+   official harness on Linux, streaming 1 B c1: default 178 us vs equal
+   59 us (UDS); on Windows unary 1 B c1 default 148 us vs equal 196 us. The
+   consistency rule for it is informational in Go.
+8. **Windows AF_UNIX is bimodal for 1-4 MiB streaming** (6.2 vs 10.4 ms
+   between repetitions of one cell, in both arms); those UDS pairs are
+   flagged by the consistency check in every Windows file and are not a
+   disturbance.
+
+Gaps found on the way: Windows wake counters are 0 (only the eventfd path
+is instrumented); for `--impl mono` the `spin`/`wake` fields come from the
+plugin; the official harness's Windows percentiles stay invalid.
 
 **Full Linux measurement** (bare metal, clean tree of the bench branch, any
 Go >= 1.21 on PATH; the driver pins go1.27.4 with `GOTOOLCHAIN` (`--go` to
