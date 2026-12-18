@@ -441,6 +441,8 @@ func (ht *serverHandlerTransport) writeProto(_ *ServerStream, _ any, _ *WriteOpt
 	return false, nil
 }
 
+func (ht *serverHandlerTransport) canWriteProto() bool { return false }
+
 func (ht *serverHandlerTransport) write(s *ServerStream, hdr []byte, data mem.BufferSlice, _ *WriteOptions) error {
 	// Always take a reference because otherwise there is no guarantee the data will
 	// be available after this function returns. This is what callers to Write

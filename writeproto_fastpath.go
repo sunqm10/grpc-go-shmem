@@ -18,7 +18,11 @@
 
 package grpc
 
-import "google.golang.org/grpc/internal/transport"
+import (
+	"reflect"
+
+	"google.golang.org/grpc/internal/transport"
+)
 
 // WriteProto (INLINE_TX: marshal a proto message directly into the transport's
 // send buffer) is an OPTIONAL, non-portable fast path. It is deliberately NOT
@@ -33,8 +37,40 @@ import "google.golang.org/grpc/internal/transport"
 
 // writeProtoCapable is the optional INLINE_TX capability. The client and server
 // concrete streams share the identical signature, so one interface covers both.
+// CanWriteProto reports whether WriteProto can ever handle a message on this
+// stream: the built-in HTTP/2 streams carry the method (they share the
+// concrete stream type with the in-tree SHM transport) but report false, so
+// core skips INLINE_TX for them entirely.
 type writeProtoCapable interface {
 	WriteProto(msg any, opts *transport.WriteOptions) (bool, error)
+	CanWriteProto() bool
+}
+
+// streamCanWriteProto reports whether the transport stream s offers INLINE_TX.
+// Core records it once per stream and skips the INLINE_TX path (proto.Size,
+// the WriteProto attempt) on streams that do not.
+func streamCanWriteProto(s any) bool {
+	wp, ok := s.(writeProtoCapable)
+	return ok && wp.CanWriteProto()
+}
+
+// builtinProtoCodecPkg is the package of grpc-go's built-in proto codec.
+const builtinProtoCodecPkg = "google.golang.org/grpc/encoding/proto"
+
+// isBuiltinProtoCodec reports whether c is grpc-go's built-in proto codec, the
+// only codec whose wire bytes INLINE_TX reproduces (WriteProto marshals with
+// protobuf directly and bypasses the codec). A user codec registered under the
+// name "proto" keeps its own marshal semantics on the standard path. Only
+// evaluated on streams that offer INLINE_TX.
+func isBuiltinProtoCodec(c baseCodec) bool {
+	t := reflect.TypeOf(c)
+	if t == nil {
+		return false
+	}
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.PkgPath() == builtinProtoCodecPkg
 }
 
 // tryClientWriteProto invokes the optional INLINE_TX fast path when available.

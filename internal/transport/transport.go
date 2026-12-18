@@ -1017,6 +1017,9 @@ type internalServerTransport interface {
 	// handled; (false, nil) if unsupported and caller should use the standard
 	// encode+write path. This eliminates intermediate allocations and copies.
 	writeProto(s *ServerStream, msg any, opts *WriteOptions) (bool, error)
+	// canWriteProto reports whether writeProto can ever handle a message
+	// (false for HTTP/2, whose writeProto always declines).
+	canWriteProto() bool
 	incrMsgRecv()
 	adjustWindow(s *ServerStream, n uint32)
 	updateWindow(s *ServerStream, n uint32)

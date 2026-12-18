@@ -1224,6 +1224,10 @@ func (t *http2Server) writeProto(_ *ServerStream, _ any, _ *WriteOptions) (bool,
 	return false, nil
 }
 
+// canWriteProto: HTTP/2 does not offer INLINE_TX, so core never calls
+// writeProto on its streams.
+func (t *http2Server) canWriteProto() bool { return false }
+
 // Write converts the data into HTTP2 data frame and sends it out. Non-nil error
 // is returns if it fails (e.g., framing error, transport error).
 func (t *http2Server) write(s *ServerStream, hdr []byte, data mem.BufferSlice, _ *WriteOptions) error {

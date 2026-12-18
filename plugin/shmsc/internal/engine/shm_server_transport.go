@@ -1144,7 +1144,7 @@ func (t *shmServerTransport) handleMessage(streamID uint32, flags uint8, payload
 
 	// Write the message data to the stream's receive buffer
 	// Use mem.Copy to create a buffer from the payload
-	buf := mem.Copy(payload, mem.DefaultBufferPool())
+	buf := mem.Copy(payload, shmBufferPool)
 	s.write(recvMsg{buffer: buf})
 
 	// If this is the final client message, signal client half-close.

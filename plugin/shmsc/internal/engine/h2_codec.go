@@ -1652,16 +1652,13 @@ func readFrameViewH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolde
 				// Single mem.Copy gives us one alloc + one memcpy, matching
 				// readFrameView parity.
 				//
-				// Pool choice: shmLpmPool (dirty, no memclr-on-Get) instead
-				// of mem.DefaultBufferPool. The default pool zero-fills
-				// every returned buffer; under 1000-stream concurrent
-				// ping-pong at 64 KiB the cumulative memclr dominates the
-				// CPU profile (~40% of total cycles, per WSL EPYC pprof)
-				// and crushes shm-tuned single-frame throughput. The
-				// accumulator path (used for chunked frames) was already
-				// on the dirty pool; bringing the single-frame copy path
-				// here onto the same pool gives both code paths matching
-				// allocation cost.
+				// Pool choice: shmLpmPool, the engine's own tiered pool (see
+				// lpm_accumulator.go). Its 128 KiB and 512 KiB tiers keep a
+				// 64 KiB message out of the 1 MiB tier, whose whole capacity
+				// would be zeroed on every Get. It still zeroes the tier it
+				// returns (every public mem pool does). The accumulator path
+				// (chunked frames) uses the same pool, so both paths have
+				// the same allocation cost.
 				//
 				// Reads the 5-byte LPM header from the (possibly split) ring
 				// slice via a small stack array so the fast path applies
@@ -1956,7 +1953,7 @@ func readFrameViewH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolde
 					StreamID: h2fh.StreamID,
 					Length:   uint32(len(out)),
 					Flags:    TrailersFlagEndStream,
-				}, mem.Copy(out, mem.DefaultBufferPool()), nil
+				}, mem.Copy(out, shmBufferPool), nil
 			}
 			out := encodeHeaders(h)
 			// Initial HEADERS may carry END_STREAM (zero-message
@@ -1970,7 +1967,7 @@ func readFrameViewH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolde
 				StreamID: h2fh.StreamID,
 				Length:   uint32(len(out)),
 				Flags:    HeadersFlagINITIAL,
-			}, mem.Copy(out, mem.DefaultBufferPool()), nil
+			}, mem.Copy(out, shmBufferPool), nil
 
 		case H2FrameRSTSTREAM:
 			// mem.Copy directly from the ring when contiguous — saves
@@ -1979,12 +1976,12 @@ func readFrameViewH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolde
 			var buf mem.Buffer
 			if h2fh.Length > 0 {
 				if len(pSecond) == 0 {
-					buf = mem.Copy(pFirst[:h2fh.Length], mem.DefaultBufferPool())
+					buf = mem.Copy(pFirst[:h2fh.Length], shmBufferPool)
 				} else {
 					payload := holder.scratchBytes(int(h2fh.Length))
 					cn := copy(payload, pFirst)
 					copy(payload[cn:], pSecond)
-					buf = mem.Copy(payload, mem.DefaultBufferPool())
+					buf = mem.Copy(payload, shmBufferPool)
 				}
 				commitPayload.Commit(int(h2fh.Length))
 			}
@@ -2020,12 +2017,12 @@ func readFrameViewH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolde
 			var buf mem.Buffer
 			if h2fh.Length > 0 {
 				if len(pSecond) == 0 {
-					buf = mem.Copy(pFirst[:h2fh.Length], mem.DefaultBufferPool())
+					buf = mem.Copy(pFirst[:h2fh.Length], shmBufferPool)
 				} else {
 					payload := holder.scratchBytes(int(h2fh.Length))
 					cn := copy(payload, pFirst)
 					copy(payload[cn:], pSecond)
-					buf = mem.Copy(payload, mem.DefaultBufferPool())
+					buf = mem.Copy(payload, shmBufferPool)
 				}
 				commitPayload.Commit(int(h2fh.Length))
 			}

@@ -1335,6 +1335,7 @@ func (s *Server) processRPC(ctx context.Context, stream transport.ServerStreamIf
 	ss := &serverStream{
 		ctx:                   ctx,
 		s:                     stream,
+		inlineTx:              streamCanWriteProto(stream),
 		p:                     parser{r: stream, bufferPool: s.opts.bufferPool},
 		codec:                 s.getCodec(stream.ContentSubtype()),
 		desc:                  sd,

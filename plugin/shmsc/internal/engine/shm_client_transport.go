@@ -136,9 +136,9 @@ type shmClientTransport struct {
 	// initialStreamWindow is the per-stream send-quota value applied
 	// to each new stream's Stream.sendQuota at NewStream time. When 0
 	// (default), the transport falls back to t.initialWindowSize
-	// (set to shmInitialWindowSize = 32 MiB at construction, or to
-	// the value supplied by DialOptions.InitialWindowSize when the
-	// user passes grpc.WithInitialWindowSize). The chunked write
+	// (set to shmInitialWindowSize = 32 MiB at construction; the
+	// grpc-go window options are not applied to SHM, whose profile
+	// fixes the windows on both peers -- see DialClient). The chunked write
 	// path in the frame-writer goroutine (advanceDeferred CAS-deduct
 	// + per-grant emit) enforces the window symmetrically with the
 	// receiver's inFlow.limit.
@@ -1302,7 +1302,7 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 				if shmDebugEnabled {
 					shmDebugf("[DEBUG] shmClientTransport: MESSAGE delivering copied payload (len=%d) to stream %d", len(payload), fh.StreamID)
 				}
-				buf := mem.Copy(payload, mem.DefaultBufferPool())
+				buf := mem.Copy(payload, shmBufferPool)
 				stream.write(recvMsg{buffer: buf})
 			}
 			// Yield to the app goroutine that was just goready'd by the channel

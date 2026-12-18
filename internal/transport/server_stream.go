@@ -77,6 +77,10 @@ func (s *ServerStream) WriteProto(msg any, opts *WriteOptions) (bool, error) {
 	return s.st.writeProto(s, msg, opts)
 }
 
+// CanWriteProto reports whether the stream's transport offers INLINE_TX; core
+// skips the WriteProto path (and its proto.Size) for streams that do not.
+func (s *ServerStream) CanWriteProto() bool { return s.st.canWriteProto() }
+
 // WriteStatus sends the status of a stream to the client.  WriteStatus is
 // the final call made on a stream and always occurs.
 func (s *ServerStream) WriteStatus(st *status.Status) error {

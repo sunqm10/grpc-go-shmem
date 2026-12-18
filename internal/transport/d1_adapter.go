@@ -167,6 +167,7 @@ var (
 	// capability when the underlying stream implements it.
 	_ interface {
 		WriteProto(msg any, opts *WriteOptions) (bool, error)
+		CanWriteProto() bool
 	} = (*d1ClientStream)(nil)
 )
 
@@ -186,6 +187,13 @@ func (s *d1ClientStream) Unprocessed() bool                    { return s.inner.
 func (s *d1ClientStream) TrailersOnly() bool                   { return s.inner.TrailersOnly() }
 func (s *d1ClientStream) BytesReceived() bool                  { return s.inner.BytesReceived() }
 func (s *d1ClientStream) Close(err error)                      { s.inner.Close(err) }
+
+// CanWriteProto reports whether the underlying D1 stream implements the
+// optional ProtoWriteStream capability (INLINE_TX).
+func (s *d1ClientStream) CanWriteProto() bool {
+	_, ok := s.inner.(expclient.ProtoWriteStream)
+	return ok
+}
 
 // WriteProto forwards the internal INLINE_TX fast path to the D1 optional
 // ProtoWriteStream capability. It computes the validated proto size (which the
@@ -249,6 +257,7 @@ var (
 	_ ServerStreamIface = (*d1ServerStream)(nil)
 	_ interface {
 		WriteProto(msg any, opts *WriteOptions) (bool, error)
+		CanWriteProto() bool
 	} = (*d1ServerStream)(nil)
 )
 
@@ -274,6 +283,13 @@ func (s *d1ServerStream) SetSendCompress(name string) error   { return s.inner.S
 func (s *d1ServerStream) ContentSubtype() string              { return s.inner.ContentSubtype() }
 func (s *d1ServerStream) ClientAdvertisedCompressors() []string {
 	return s.inner.ClientAdvertisedCompressors()
+}
+
+// CanWriteProto reports whether the underlying D1 stream implements the
+// optional ProtoWriteStream capability (INLINE_TX).
+func (s *d1ServerStream) CanWriteProto() bool {
+	_, ok := s.inner.(expserver.ProtoWriteStream)
+	return ok
 }
 
 func (s *d1ServerStream) WriteProto(msg any, opts *WriteOptions) (bool, error) {

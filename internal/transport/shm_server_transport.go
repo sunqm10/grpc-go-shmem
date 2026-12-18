@@ -117,7 +117,7 @@ type ShmServerTransport struct {
 	// async-on-CAS-fail PR.
 	connSendQuota atomic.Int64
 
-	connInFlow   trInFlow
+	connInFlow   shmTrInFlow
 	streamInFlow map[uint32]*inFlow
 
 	// BDP estimation and dynamic flow control (RFC A73 Phase 5)
@@ -644,7 +644,7 @@ func NewShmServerTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*S
 
 	// Initialize flow control windows.
 	t.connSendQuota.Store(int64(maxWindowSize))
-	t.connInFlow = trInFlow{limit: uint32(maxWindowSize)}
+	t.connInFlow = shmTrInFlow{limit: uint32(maxWindowSize)}
 	t.connInFlow.updateEffectiveWindowSize()
 
 	// Initialize BDP estimation for dynamic flow control (RFC A73 Phase 5).
@@ -1607,6 +1607,9 @@ func (t *ShmServerTransport) maybeWriteHeader(s *ServerStream) error {
 //
 // Only handles contiguous (non-wrap-around) writes. Wrap-around, non-proto
 // messages, and oversized messages fall back.
+// canWriteProto: the SHM transport offers INLINE_TX.
+func (t *ShmServerTransport) canWriteProto() bool { return true }
+
 func (t *ShmServerTransport) writeProto(s *ServerStream, msg any, _ *WriteOptions) (bool, error) {
 	pm, ok := msg.(protoMessage)
 	if !ok {
