@@ -2,10 +2,62 @@
 
 Review guide for the round that ports the SHM transport to v1.86.0, makes
 the plugin the headline, aligns the benchmark definitions with .NET, and
-verifies the .NET defect classes on Go (T0-T4). The citable measurement runs
-on bare-metal Linux together with .NET; this round ran Windows smoke, then
-full preview runs on the Windows VM and WSL2 ("Full preview runs" below,
-not citable) which found a Windows scaling defect (finding 8).
+verifies the .NET defect classes on Go (T0-T4), then the pre-freeze round 4
+(G1-G12, next section). The citable measurement runs on Linux, on a
+dedicated Azure VM, together with .NET; this round ran Windows smoke, then
+full preview runs on the Windows VM and WSL2 ("Full preview runs" below, not
+citable) which found a Windows scaling defect (finding 8).
+
+## Round 4 - pre-freeze (G1-G12)
+
+Transport fixes (feat/shm-v1.86, each test failed first; outputs in the
+commit messages):
+
+| | What | Commit | Tests |
+|---|---|---|---|
+| G1 | zero-copy receive views of abandoned streams were never freed and pinned the ring for good; freed at every retirement point (client Close(err), including a stream the server had already completed; server handleCancel; writeStatus after the handler), terminal error first, then drainAndFree | `0dfa4eda8` | `TestCancelledServerStreamFreesQueuedViews`, `TestCompletedServerStreamCancelledBeforeReadFreesViews`, `TestHandlerReturnFreesUnreadRequestViews` |
+| G2 | use-after-unmap: Close unmapped while views were held; each Segment counts outstanding views and the last release performs a deferred unmap | `0dfa4eda8` | `TestTransportCloseDuringDecodeKeepsViewMapped`, `TestServerStopWithResponsesInFlight` (both faulted before) |
+| G3 | an inline whole-message write could overtake the same stream's async message held by the writer; tryInlineWrite bails while protoInFlight > 0 (plugin and mono) | `0dfa4eda8` | `TestClientStreamingMixedSizeOrdering` |
+| G4 | no BDP estimator on SHM (both sides), then the client answers stream-0 PING and handles PONG before the stream lookup | `0dfa4eda8` | `TestBDPEstimatorSendsNoSettings` (0 PINGs), `TestIdleClientSurvivesServerKeepalive` |
+| G5 | the HTTP/2 (UDS) path is stock v1.86.0 again: default pool tiers, encode, unmarshal, trInFlow and the send path (INLINE_TX only for streams that offer it); the plugin has its own pool | `d8fa96338` | root and plugin suites |
+| G6 (API) | `shmsc.ListenOptions.MaxStreams`: a per-connection stream limit declared in the data segment | `0dfa4eda8` | `TestListenOptionsMaxStreams` |
+| G8 (API) | `shmsc.CurrentRuntimeCounters`: largest DATA frame per direction, window growth, pre-credit, WINDOW_UPDATEs, PINGs, BDP, REFUSED_STREAM, declared limit | `0dfa4eda8` | `TestRuntimeCounters` |
+
+Not changed in mono (reference only, not run on Linux, decision D8): G1,
+G2 and G4. Deferred by decision D7/D10: B1/B3/B4/B6, control v3, the
+Windows IOCP waits (finding 8), single-stream on the wire.
+
+**Core patches** (G5): the measured tree is `v1.86.0` plus the patches listed
+in every results file's `core_patches` (`base_tag`, `core_patched`): stream
+interfaces and the ct/st transport interfaces the HTTP/2 path dispatches
+through, the INLINE_TX block in SendMsg (entered only for streams that offer
+it), transport selection, provider hooks at connection setup, SHM fields in
+Stream, the shm resolver registration, and a benchmain `Transport` stats
+dimension. `benchmark/shmsccmp/udsctl` is the UDS control: one program built
+against stock v1.86.0 from the module proxy (checksummed) and against this
+tree, run back to back.
+
+Harness (bench branch): equal-arm stream limit 100 on both transports, SHM
+declaring it in the segment (G6, D2); explicit `-shmscSingleStream` for the
+official clients model (G7); runtime evidence per repetition and
+`-role=check` rule 4 (G8); host check per block - idle baseline with a
+bounded wait, anchor cell, `other_busy_cores`, steal - and per-repetition
+flags (G9); connect to the first completed call, MiB/s, client/server RSS,
+preset descriptions (G10). Field names shared with .NET are in
+`grfcbench/README.md`.
+
+**Corrections to the preview conclusions** (go-open-mono-anomaly-is-host-load,
+go-open-host-quiescence-gate): background load on the Windows VM rose from
+about 1 core to about 14 during the preview and was not noticed. Re-screened
+with `other_busy_cores`, every Windows repetition is above 0.5 core, with the
+median rising from 1.3 (grfcbench default, 12-14) to 3 (official), 7 (spin),
+10 (frame16k) and 12.5 (mono). Normalised by UDS measured in the same cell:
+mono and plugin are level within about +-20%; spin does not slow unary - its
+real effect is on small streaming (default arm, streaming 1 B c1: SHM/UDS
+0.52 -> 0.14, i.e. speedup 1.9x -> 7.1x; the equal arm shows no effect, so
+it is not stable); frame16k costs SHM about 1.1-1.2x at 16 KiB, 1.4-1.8x at
+1 MiB and 4-6x at 4 MiB (unary c1). Findings 4-6 below are superseded by
+these figures. Only within-cell SHM/UDS ratios may be compared across runs.
 
 ## Branches (pushed to `myfork`, no PR)
 
@@ -40,7 +92,9 @@ already lives in `serverStream.SendMsg`; the client zero-copy path returns
 `io.EOF` like HTTP/2 now that `clientStreamWrapper` converts it; recvBuffer
 compaction counters reset in `drainAndFree`; `buf.init(pool)`.
 
-Both arms run on the v1.86.0 core; only the transport differs. Tests:
+Both arms run on `v1.86.0` plus listed core patches (round 4, G5: the HTTP/2
+send path, pool, codec, unmarshal and flow control are stock; the rest is
+listed in `core_patches`). Tests:
 root `go test ./...` (158 packages) pass; `plugin/shmsc` (e2e and
 `TestNoInternalImports`) pass; `-race` on `internal/transport`,
 `experimental/shm`, `plugin/shmsc`; `GRPC_SHM_HEAVY=1` scale/close-race tests
@@ -83,13 +137,12 @@ report):
 | Connection window | 2^31-1 | 2^31-1, both directions | aligned |
 | Dynamic window | none | BDP off (0 pings, 0 resizes observed) | aligned |
 | HPACK dynamic table | 4096 (gRFC) | 4096 | aligned |
-| Streams per connection | none declared (segment MaxStreams) | none (grpc-go default) | aligned |
+| Streams per connection | 100 declared in every data segment (equal arm; none in the default arm) | 100 (`MaxConcurrentStreams`; none in the default arm) | aligned (round 4, D2) |
 | Max DATA frame | 2^24-1 | **16384**: grpc-go's server advertises SETTINGS_MAX_FRAME_SIZE=16384, both sides send 16 KiB frames (largest seen 16384); no option exists | **not aligned** |
 
-- The .NET "100 streams per connection" is .NET's (its SHM and Kestrel); the
-  gRFC makes the limit the segment's MaxStreams and Go's listener declares
-  none, so Go's UDS equal arm sets no limit either. Multiplexed streaming at
-  1000 is still skipped, to measure the same cells as .NET (reason recorded).
+- Stream limit (round 4, decision D2): the equal arm limits both transports
+  to 100 per connection, as .NET does; the default arm keeps library
+  defaults (Go: none). Multiplexed streaming at 1000 is skipped by design.
 - **grpc-go finding:** turning off the BDP estimator (setting either window)
   makes UDS unary 1 B at c1 ~25-30% slower on Windows (p50 147 -> 194 us,
   interleaved 10 s rounds x3; streaming 115 -> 128 us; benchmain mean
@@ -195,7 +248,7 @@ everywhere; UDS multiplexed vs clients within 1-3%; rule 2 informational
 the block stop (exit 4). c100/c1000 cells were run separately: all
 complete, 0 failures.
 
-**Linux check** (WSL2 Ubuntu 24.04 - not bare metal; a clean `git clone` of the
+**Linux check** (WSL2 Ubuntu 24.04 - not a dedicated machine; a clean `git clone` of the
 bench branch at `487674fc8`, Go 1.27.4 fetched by `GOTOOLCHAIN`, built on
 Linux): both binaries build and vet; `--smoke` runs both suites end to end,
 8 files x 16 cells, 0 failed calls, 0 leftover segments, `/dev/shm` empty
@@ -233,42 +286,53 @@ contract as the citable run; the host is an Azure VM (EPYC 7763, 8 cores /
   cell, are stable across the drift (c1: 0.72 multiplexed, 0.69 clients) -
   read the WSL2 data as ratios, not absolute values.
 
-Findings (p50, SHM/UDS ratio < 1 = SHM faster; arm `default` unless noted):
+Findings (p50; speedup = UDS p50 / SHM p50, written Nx, above 1 = SHM
+faster, the convention shared with .NET; arm `default` unless noted).
+Windows figures carry the host load found in round 4 (see "Corrections to
+the preview conclusions" above): only within-cell ratios hold.
 
-1. **Windows SHM collapses with many connections** (finding 8 above).
-   Unary 1 B, clients model (N connections, one call each):
+1. **Windows SHM collapses with many connections** (finding 8 above;
+   measured 2026-12-14 11:17-11:39Z, the least loaded stretch, about 1.3
+   other busy cores). Unary 1 B, clients model (N connections, one call
+   each):
 
-   | c | Windows SHM / UDS | WSL2 Linux SHM / UDS |
-   |---|---|---|
-   | 10 | 107 / 347 us (0.31) | 562 / 855 us (0.66) |
-   | 100 | **2,966 / 905 us (3.28)** | 715 / 1,671 us (0.43) |
-   | 1000 | **44,121 / 8,915 us (4.95)** | 8,798 / 8,461 us (1.04) |
+   | c | Windows SHM / UDS | speedup | WSL2 Linux SHM / UDS | speedup |
+   |---|---|---|---|---|
+   | 10 | 107 / 347 us | 3.2x | 562 / 855 us | 1.5x |
+   | 100 | **2,966 / 905 us** | **0.31x** | 715 / 1,671 us | 2.3x |
+   | 1000 | **44,121 / 8,915 us** | **0.20x** | 8,798 / 8,461 us | 0.96x |
 
    Same in the official harness (Windows clients c100: SHM 8.0 ms vs UDS
-   0.63 ms; Linux: 0.95 vs 0.73 ms). The signature is waiting, not work:
-   at c100 the SHM run used 35% of the machine (5.6 busy cores) against
-   86% for UDS, with three identical repetitions (2,963/2,973/2,966 us).
-   Multiplexed (one connection) does not show it (c1000: 1.42).
-2. **Linux: SHM is faster than UDS almost everywhere**: 0.2-0.8 across
-   payloads and concurrency, both models, with lower CPU per call (e.g.
-   unary 1 MiB c10 clients 3.2 vs 9.0 ms, 3.1 vs 8.2 ms CPU/call); parity at
-   clients c1000 (1.0-1.1). One cell above 1: streaming multiplexed 16 KiB
-   c100 (1.68).
+   0.63 ms, 0.08x; Linux: 0.95 vs 0.73 ms, 0.77x). The signature is waiting,
+   not work: at c100 the SHM run used 35% of the machine (5.6 busy cores)
+   against 86% for UDS, with three identical repetitions
+   (2,963/2,973/2,966 us). Multiplexed (one connection) does not show it
+   (c1000: 0.70x).
+2. **Linux (WSL2): SHM is faster than UDS almost everywhere**: 1.25x-5x
+   across payloads and concurrency, both models, with lower CPU per call
+   (e.g. unary 1 MiB c10 clients 3.2 vs 9.0 ms, 3.1 vs 8.2 ms CPU/call); about
+   level at clients c1000 (0.9x-1.0x). One cell below 1: streaming
+   multiplexed 16 KiB c100 (0.60x).
 3. **Equal HTTP/2 settings do not remove the advantage** (Doug's point 2):
    with SHM on 16 KiB frames (frame16k) and UDS on the same windows (equal
-   arm), Windows SHM stays at 0.37-0.78 of UDS for 16 KiB-4 MiB (one cell
-   0.97: streaming 4 MiB c1), with lower CPU per call.
-4. **The large frame matters for large messages**: frame16k vs the
-   profile's 2^24-1 costs SHM 1.3-2.7x at 16 KiB-1 MiB and 6-8.7x at 4 MiB
-   (c1), plus more CPU.
-5. **Spin should stay off** (Doug's point 5): `SHM_SPIN_ITERS=2000` makes
-   unary 10-27% slower and doubles machine CPU at c1 (19% -> 45%); it helps
-   only small streaming at c10-c100 (0.5-0.9x) at 95-100% machine CPU, and it is
-   bimodal per process pair (streaming c1: 18 us when the spin hits, ~80 us
-   when it misses, varying between repetitions of one cell).
-6. **Plugin vs mono** (reference): mono is 1.2-2x slower than the plugin and
-   uses 77-98% of the machine where the plugin uses 19-60%, with no spin
-   configured in either; not investigated further (mono is reference only).
+   arm), Windows SHM keeps 1.3x-2.7x over UDS for 16 KiB-4 MiB (one cell
+   1.03x: streaming 4 MiB c1), with lower CPU per call. These are
+   within-cell ratios, so the host load does not invalidate them, but they
+   were taken with 60-98% of the machine busy; Linux will tell.
+4. *(superseded, see Corrections)* frame16k vs the profile's 2^24-1: the
+   preview's 1.3-2.7x / 6-8.7x compared runs hours apart; normalised by UDS
+   it is about 1.1-1.2x at 16 KiB, 1.4-1.8x at 1 MiB, 4-6x at 4 MiB
+   (unary c1). frame16k is not a pure frame-size knob: it also skips the
+   zero-copy write path.
+5. *(superseded, see Corrections)* spin: the preview's "unary 10-27% slower,
+   machine CPU 19% -> 45%" was host load. Normalised, spin does not change
+   unary; it helps small streaming in the default arm only (streaming 1 B c1
+   1.9x -> 7.1x) and is bimodal (18 us when the spin hits, ~80 us when it
+   misses). Spin stays off by default.
+6. *(superseded, see Corrections)* plugin vs mono: the preview's "mono 1.2-2x
+   slower" was host load; normalised, they are level within about +-20%.
+   Linux does not run mono (D8); the cost of the plugin boundary is
+   unmeasured there.
 7. **grpc-go's BDP estimator** (UDS, why the equal arm pins windows):
    official harness on Linux, streaming 1 B c1: default 178 us vs equal
    59 us (UDS); on Windows unary 1 B c1 default 148 us vs equal 196 us. The
@@ -282,21 +346,34 @@ Gaps found on the way: Windows wake counters are 0 (only the eventfd path
 is instrumented); for `--impl mono` the `spin`/`wake` fields come from the
 plugin; the official harness's Windows percentiles stay invalid.
 
-**Full Linux measurement** (bare metal, clean tree of the bench branch, any
-Go >= 1.21 on PATH; the driver pins go1.27.4 with `GOTOOLCHAIN` (`--go` to
-change), so an upgrade of the installed Go mid-run - which happened on the
-Windows VM, WinGet upgraded it to 1.27.5 - changes nothing; builds on the
-machine):
+**Full Linux measurement** (a dedicated Azure VM, Linux; a clean checkout of
+the frozen bench commit - see "Freeze" - with `git rev-parse HEAD` asserted;
+any Go >= 1.21 on PATH and network access to the Go module proxy: the driver
+pins go1.27.4 with `GOTOOLCHAIN` (`--go` to change), so an upgrade of the
+installed Go mid-run - which happened on the Windows VM - changes nothing;
+builds on the machine). The driver asserts the system limits it needs
+(free /dev/shm >= 8 GiB, `ulimit -Hn` >= 65536, `kernel.pid_max` >= 100000,
+`vm.max_map_count` >= 262144, `net.core.somaxconn` >= 1024, no leftover
+`grpc_shm_*` files) and stops otherwise.
 
 ```bash
 bash benchmark/shmsccmp/run_g3_matrix.sh --host-note "<machine>"                         # default: both suites, full matrix
-bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile spin --host-note "<machine>"     # spin, for comparison
 bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile frame16k --host-note "<machine>" # outside the profile
-bash benchmark/shmsccmp/run_g3_matrix.sh --impl mono --host-note "<machine>"           # mono reference
+bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile spin --host-note "<machine>"     # spin, for comparison
 ```
 
+`--impl mono` stays in the driver but is not part of the Linux plan (D8).
+Durations from the Windows preview (the same cell counts; Linux per-rep
+times, especially c1000 connect and teardown, may differ): default about
+20.4 h, frame16k 9.8 h, spin 12.0 h, about 42 h for the three (mono would
+add 3.9 h, 46 h in all), plus the per-block host check (an idle baseline of
+3 s and a 12 s anchor cell per block, about 30 min per preset). The host
+note must describe the machine, not assert that it was idle: the idle
+baseline is measured per block.
+
 Output under `benchmark/shmsccmp/out/g3/linux/`; copy finished files to
-`results/`. Re-running a command resumes it. Do not run it while another
+`results/` off the VM and commit them afterwards (committing on the VM moves
+HEAD). Re-running a command resumes it. Do not run it while another
 benchmark (e.g. .NET's) uses the machine.
 
 `results/README.md` marks the 2026-11-28 Windows data (old contract, mono,

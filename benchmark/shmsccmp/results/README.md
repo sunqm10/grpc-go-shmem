@@ -12,19 +12,29 @@ arms `default` and `equal`; concurrency models `multiplexed` and `clients` at
 1, 10, 100 and 1000; payloads 1 B-4 MiB (up to 64 KiB at 100 and 1000); SHM
 presets `default`, `spin`, `frame16k`; client and server in separate
 processes, 5 s warm-up, 30 s, 3 repetitions, median; both arms alternating in
-~15-minute blocks; on a gRPC-Go v1.86.0 core. Field names and meanings follow
-the .NET `results.json`; see `../grfcbench/README.md` for the Go additions.
+~15-minute blocks with an idle baseline and an anchor cell at the start of
+each; the equal arm limits both transports to 100 streams per connection.
+The tree is gRPC-Go `v1.86.0` plus the core patches each file lists in
+`core_patches` (`base_tag`, `core_patched`); the HTTP/2 send path, buffer
+pool, codec, unmarshal and connection flow control are stock, and
+`../udsctl` measures UDS against stock v1.86.0 itself. Field names and
+meanings follow the .NET `results.json`; see `../grfcbench/README.md` for the
+Go additions. Ratios are speedup = UDS p50 / SHM p50, written Nx (above 1 =
+SHM faster).
 
 **No citable full-matrix data has been committed yet.** The citable
-measurement runs on bare-metal Linux (or a dedicated Linux VM) together with
-.NET:
+measurement runs on Linux, on a dedicated Azure VM, together with .NET (see
+`../HANDOFF.md`, "Full Linux measurement", for the frozen commits and the
+exact commands):
 
 ```bash
 bash benchmark/shmsccmp/run_g3_matrix.sh                          # default preset, both suites
-bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile spin       # spin, for comparison
 bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile frame16k   # outside the SHM/H2-1 profile
-bash benchmark/shmsccmp/run_g3_matrix.sh --impl mono              # in-tree implementation, reference
+bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile spin       # spin, for comparison
 ```
+
+(`--impl mono`, the in-tree implementation as a reference, stays in the
+driver but is not part of the Linux plan.)
 
 ## Preview - current contract, not citable
 
@@ -33,7 +43,19 @@ bash benchmark/shmsccmp/run_g3_matrix.sh --impl mono              # in-tree impl
 Full runs of the current contract on the development machine, to check the
 whole path end to end and to see the shape of the results before the
 citable run. **Not citable**: an Azure VM and, for Linux, WSL2 nested inside
-it. Findings are in `HANDOFF.md` ("Full preview runs").
+it, measured before round 4 (no host check, no runtime evidence, the UDS arm
+on the pre-G5 core). Findings are in `HANDOFF.md` ("Full preview runs").
+
+**Host load confounds the Windows files.** Background load on the VM rose
+from about 1 to about 14 busy cores during the run and was not noticed. Every
+Windows repetition has more than 0.5 core of load its own processes do not
+account for (`system_cpu_busy_cores - cpu_us_per_op*rps/1e6`); the median
+rose from 1.3 cores (grfcbench default, 2026-12-14) to 3 (official), 7
+(spin), 10 (frame16k) and 12.5 (mono). Compare these files only through
+SHM/UDS ratios within a cell, never absolute values across files: the
+preview's spin, frame16k and mono conclusions drawn across files were wrong
+(corrected in `HANDOFF.md`). The WSL2 guest reports a median of 0.08 such
+cores because it cannot see the host's load at all.
 
 | Directory | Host | Commit | Contents |
 |---|---|---|---|
