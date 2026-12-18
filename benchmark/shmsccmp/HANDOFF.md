@@ -17,11 +17,14 @@ commit messages):
 |---|---|---|---|
 | G1 | zero-copy receive views of abandoned streams were never freed and pinned the ring for good; freed at every retirement point (client Close(err), including a stream the server had already completed; server handleCancel; writeStatus after the handler), terminal error first, then drainAndFree | `0dfa4eda8` | `TestCancelledServerStreamFreesQueuedViews`, `TestCompletedServerStreamCancelledBeforeReadFreesViews`, `TestHandlerReturnFreesUnreadRequestViews` |
 | G2 | use-after-unmap: Close unmapped while views were held; each Segment counts outstanding views and the last release performs a deferred unmap | `0dfa4eda8` | `TestTransportCloseDuringDecodeKeepsViewMapped`, `TestServerStopWithResponsesInFlight` (both faulted before) |
-| G3 | an inline whole-message write could overtake the same stream's async message held by the writer; tryInlineWrite bails while protoInFlight > 0 (plugin and mono) | `0dfa4eda8` | `TestClientStreamingMixedSizeOrdering` |
+| G3 | an inline whole-message write could overtake the same stream's async message held by the writer; tryInlineWrite bails while protoInFlight > 0 (plugin and mono). The test's failure on Windows before the fix was a stalled connection (every Send EOF at the deadline), not a reordering seen by the server | `0dfa4eda8` | `TestClientStreamingMixedSizeOrdering` |
 | G4 | no BDP estimator on SHM (both sides), then the client answers stream-0 PING and handles PONG before the stream lookup | `0dfa4eda8` | `TestBDPEstimatorSendsNoSettings` (0 PINGs), `TestIdleClientSurvivesServerKeepalive` |
 | G5 | the HTTP/2 (UDS) path is stock v1.86.0 again: default pool tiers, encode, unmarshal, trInFlow and the send path (INLINE_TX only for streams that offer it); the plugin has its own pool | `d8fa96338` | root and plugin suites |
 | G6 (API) | `shmsc.ListenOptions.MaxStreams`: a per-connection stream limit declared in the data segment | `0dfa4eda8` | `TestListenOptionsMaxStreams` |
 | G8 (API) | `shmsc.CurrentRuntimeCounters`: largest DATA frame per direction, window growth, pre-credit, WINDOW_UPDATEs, PINGs, BDP, REFUSED_STREAM, declared limit | `0dfa4eda8` | `TestRuntimeCounters` |
+| G11 | Linux eventfd waker lost wakeups: a wake for the frame writer (spaceSeq/contigSeq) was consumed by the parked H2 reader, the writer slept on an empty counter - connection deadlock (heavy ordering test hung 2 of 3 runs on Linux). One reader per side at a time, every wake broadcast to the other same-side parkers, condition checked before parking | `8a2657a03` | `TestWaitForChangeSeesChangeBeforePark` (timed out before), `TestWaitForChangeWakesFollower`, `TestWaitForChangeCloseReleasesAllParkers` |
+| G11 | close notification raced SetOnClose (the reader starts first) and could be lost - grpc-go kept picking a closed transport (`-race`, `TestCloseRaceServerStop`) | `8a2657a03` | `TestNotifyCloseBeforeSetOnClose`, `TestNotifyCloseConcurrentWithSetOnClose` (0 calls before) |
+| G11 | releasing the last zero-copy view published the commits deferred meanwhile without waking a writer waiting for space - a writer waiting for room for a large chunk slept on an empty ring (the remaining Linux hang, 2 of 15). Plugin and mono | `24eacd8b1` | `TestDeferredPublishWakesWaitingWriter` |
 
 Not changed in mono (reference only, not run on Linux, decision D8): G1,
 G2 and G4. Deferred by decision D7/D10: B1/B3/B4/B6, control v3, the
@@ -36,6 +39,27 @@ Stream, the shm resolver registration, and a benchmain `Transport` stats
 dimension. `benchmark/shmsccmp/udsctl` is the UDS control: one program built
 against stock v1.86.0 from the module proxy (checksummed) and against this
 tree, run back to back.
+
+**Linux gate** (G11, WSL2 Ubuntu 24.04, a clean clone of the bench branch,
+go1.27.4; logs in `out/gate-wsl2/`, not committed): `-race` on
+internal/transport + experimental/shm, the root package and the plugin;
+`GRPC_SHM_HEAVY` plugin suite x3 and experimental/shm CloseRace; c100/c1000
+preflight of both models and suites (peaks: 51 threads per process, 1290
+`/proc/<pid>/maps` lines, 3006 fds, at least 14 GiB of /dev/shm free);
+the UDS control; `--smoke` of default, frame16k and spin with `-role=check`.
+The first pass found the three defects above (fixed, each test failed
+first) and two harness gaps: the official suite did not report its wake
+mechanism (benchmain now prints `G3WAKE`), and the flow-control tests'
+quarter-deadline bound fails under `-race` on WSL2 on round-3 code too
+(5-10 s), so it applies without `-race` only. After the fixes:
+`TestClientStreamingMixedSizeOrdering` 40 of 40, plugin `-race` and
+`GRPC_SHM_HEAVY` x3 pass. Mono's own unit tests leave about 20
+`grpc_shm_*` files in /dev/shm (mono, not measured; reported, not fixed).
+
+**UDS control** (G5, `udsctl`, WSL2, equal arm, ABAB, 5 s x 2 per build):
+tree/stock p50 is 0.81-1.24 over 16 cells (unary and streaming, 1 B -
+1 MiB, c1 and c10), median about 1.0, with the two repetitions of one build
+differing by 10-20% - no difference measurable on WSL2; repeat on the VM.
 
 Harness (bench branch): equal-arm stream limit 100 on both transports, SHM
 declaring it in the segment (G6, D2); explicit `-shmscSingleStream` for the
@@ -65,6 +89,14 @@ these figures. Only within-cell SHM/UDS ratios may be compared across runs.
 |---|---|---|
 | `feat/shm-v1.86` | tag `v1.86.0` | the port and every transport change, with tests |
 | `bench/shm-v1.86-grfc-g3` | `feat/shm-v1.86` | the same transport commits plus benchmark tools, docs, results |
+
+## Freeze (G12)
+
+No code changes after these commits; only results and reports.
+
+- `feat/shm-v1.86`: `24eacd8b1`
+- `bench/shm-v1.86-grfc-g3`: the commit that adds this section (its full
+  SHA is in the round-4 report and is what the Linux run asserts)
 
 The bench branch is the transport branch plus benchmark commits, so
 `git diff feat/shm-v1.86 bench/shm-v1.86-grfc-g3 -- internal plugin experimental credentials balancer *.go`
@@ -357,9 +389,26 @@ builds on the machine). The driver asserts the system limits it needs
 `grpc_shm_*` files) and stops otherwise.
 
 ```bash
-bash benchmark/shmsccmp/run_g3_matrix.sh --host-note "<machine>"                         # default: both suites, full matrix
-bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile frame16k --host-note "<machine>" # outside the profile
-bash benchmark/shmsccmp/run_g3_matrix.sh --shm-profile spin --host-note "<machine>"     # spin, for comparison
+# once: clone and pin (FROZEN = the bench SHA from the round-4 report / "Freeze")
+FROZEN=<bench SHA>
+sudo mkdir -p /srv/g3 && sudo chown "$USER" /srv/g3
+git clone --branch bench/shm-v1.86-grfc-g3 https://github.com/sunqm10/grpc-go-shmem.git /srv/g3/grpc-go
+git -C /srv/g3/grpc-go checkout --detach "$FROZEN"
+test "$(git -C /srv/g3/grpc-go rev-parse HEAD)" = "$FROZEN" && test -z "$(git -C /srv/g3/grpc-go status --porcelain)"
+ulimit -n "$(ulimit -Hn)"
+
+# one command per preset, from the repository root, in this order
+cd /srv/g3/grpc-go
+bash /srv/g3/grpc-go/benchmark/shmsccmp/run_g3_matrix.sh --suites "grfcbench official" --models "multiplexed clients" --go go1.27.4 --host-note "<VM size, vCPUs, kernel, distro>"
+bash /srv/g3/grpc-go/benchmark/shmsccmp/run_g3_matrix.sh --shm-profile frame16k --suites "grfcbench official" --models "multiplexed clients" --go go1.27.4 --host-note "<VM size, vCPUs, kernel, distro>"
+bash /srv/g3/grpc-go/benchmark/shmsccmp/run_g3_matrix.sh --shm-profile spin --suites "grfcbench official" --models "multiplexed clients" --go go1.27.4 --host-note "<VM size, vCPUs, kernel, distro>"
+
+# optional, before the matrix: the UDS control (stock v1.86.0 vs this tree), equal arm, ABAB
+cd /srv/g3/grpc-go/benchmark/shmsccmp/udsctl
+GOTOOLCHAIN=go1.27.4 go build -o /srv/g3/udsctl-stock . && GOTOOLCHAIN=go1.27.4 go build -modfile=go.tree.mod -o /srv/g3/udsctl-tree .
+for w in unary streaming; do for p in 1 65536 262144 1048576; do for c in 1 10; do for b in stock tree stock tree; do
+  /srv/g3/udsctl-$b -role=run -arm=equal -workload=$w -payload=$p -concurrency=$c -warmup=10 -duration=30
+done; done; done; done > /srv/g3/udsctl.jsonl
 ```
 
 `--impl mono` stays in the driver but is not part of the Linux plan (D8).

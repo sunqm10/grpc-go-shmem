@@ -114,7 +114,8 @@ description}`; `-role=check` refuses to compare files of different presets.
   the largest DATA frame each direction carried is one whole message, or the
   frame cap when larger; on Linux SHM observed the eventfd wake.
 - Linux: a repetition whose SHM wakes did not go through eventfd (no eventfd
-  syscalls in the window) fails. The driver asserts the system limits the
+  syscalls in the window; for the official suite, in the benchmain process,
+  reported on its `G3WAKE` line) fails. The driver asserts the system limits the
   matrix needs before it starts (free /dev/shm >= 8 GiB, `ulimit -Hn` >=
   65536, `kernel.pid_max` >= 100000, `vm.max_map_count` >= 262144,
   `net.core.somaxconn` >= 1024, no leftover `grpc_shm_*` files).
