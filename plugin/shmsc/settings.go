@@ -97,3 +97,68 @@ func CurrentSettings() Settings {
 // Notice: This function is EXPERIMENTAL and may be changed or removed in a
 // later release.
 func WakeSyscalls() (wake, wait uint64) { return engine.WakeSyscalls() }
+
+// RuntimeCounters reports what this process's SHM transports did on the
+// wire, so a measurement can show that the SHM/H2-1 profile was in effect
+// rather than quote configured values. Counters are cumulative for the
+// process. A client process receives server-to-client DATA and a server
+// process client-to-server DATA, so the two processes of a connection
+// together cover both directions.
+//
+// # Experimental
+//
+// Notice: This type is EXPERIMENTAL and may be changed or removed in a later
+// release.
+type RuntimeCounters struct {
+	// MaxDataFrameReceivedClientToServer and ...ServerToClient are the
+	// largest DATA frame payloads received on rings of that direction.
+	MaxDataFrameReceivedClientToServer uint64
+	MaxDataFrameReceivedServerToClient uint64
+	// WindowUpdatesSent counts WINDOW_UPDATE frames written.
+	WindowUpdatesSent uint64
+	// WindowGrownBytes counts bytes by which stream windows were enlarged
+	// beyond the profile to admit a large message (0 when every message
+	// fits the profile window).
+	WindowGrownBytes uint64
+	// PreCreditBytes counts stream window credit granted when a
+	// multi-frame message's header is parsed, ahead of the data (0 when
+	// every message fits in one DATA frame).
+	PreCreditBytes uint64
+	// PingsReceived counts PING frames (not acknowledgements) received.
+	PingsReceived uint64
+	// BDPPingsSent and BDPUpdatesApplied count BDP estimator activity. The
+	// SHM/H2-1 profile fixes the windows, so both stay 0.
+	BDPPingsSent      uint64
+	BDPUpdatesApplied uint64
+	// RefusedStreamsSent counts RST_STREAM(REFUSED_STREAM) written by a
+	// server; RefusedStreamsReceived those received by a client.
+	RefusedStreamsSent     uint64
+	RefusedStreamsReceived uint64
+	// DeclaredMaxStreamsSeen is the per-connection stream limit a client last
+	// read from a data segment header (0xFFFFFFFF or 0: none declared; 0 if
+	// this process dialled no connection).
+	DeclaredMaxStreamsSeen uint32
+}
+
+// CurrentRuntimeCounters returns this process's runtime counters.
+//
+// # Experimental
+//
+// Notice: This function is EXPERIMENTAL and may be changed or removed in a
+// later release.
+func CurrentRuntimeCounters() RuntimeCounters {
+	c := engine.SnapshotRuntimeCounters()
+	return RuntimeCounters{
+		MaxDataFrameReceivedClientToServer: c.MaxDataFrameReceivedClientToServer,
+		MaxDataFrameReceivedServerToClient: c.MaxDataFrameReceivedServerToClient,
+		WindowUpdatesSent:                  c.WindowUpdatesSent,
+		WindowGrownBytes:                   c.WindowGrownBytes,
+		PreCreditBytes:                     c.PreCreditBytes,
+		PingsReceived:                      c.PingsReceived,
+		BDPPingsSent:                       c.BDPPingsSent,
+		BDPUpdatesApplied:                  c.BDPUpdatesApplied,
+		RefusedStreamsSent:                 c.RefusedStreamsSent,
+		RefusedStreamsReceived:             c.RefusedStreamsReceived,
+		DeclaredMaxStreamsSeen:             c.DeclaredMaxStreamsSeen,
+	}
+}

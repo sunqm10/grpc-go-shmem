@@ -43,6 +43,9 @@ type clientTransport interface {
 	closeStream(s *ClientStream, err error, rst bool, rstCode http2.ErrCode, st *status.Status, mdata map[string][]string, eosReceived bool)
 	write(s *ClientStream, hdr []byte, data mem.BufferSlice, opts *WriteOptions) error
 	writeProto(s *ClientStream, msg any, opts *WriteOptions) (bool, error)
+	// canWriteProto reports whether writeProto can ever handle a message
+	// (false for HTTP/2, whose writeProto always declines).
+	canWriteProto() bool
 	adjustWindow(s *ClientStream, n uint32)
 	updateWindow(s *ClientStream, n uint32)
 }
@@ -134,6 +137,10 @@ func (s *ClientStream) Write(hdr []byte, data mem.BufferSlice, opts *WriteOption
 func (s *ClientStream) WriteProto(msg any, opts *WriteOptions) (bool, error) {
 	return s.ct.writeProto(s, msg, opts)
 }
+
+// CanWriteProto reports whether the stream's transport offers INLINE_TX; core
+// skips the WriteProto path (and its proto.Size) for streams that do not.
+func (s *ClientStream) CanWriteProto() bool { return s.ct.canWriteProto() }
 
 // BytesReceived indicates whether any bytes have been received on this stream.
 func (s *ClientStream) BytesReceived() bool {

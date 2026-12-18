@@ -43,9 +43,13 @@ import (
 // orderingConn starts a server built by register on a fresh shmsc listener
 // and returns a client connection; both are torn down at test cleanup.
 func orderingConn(t *testing.T, register func(net.Listener) func()) *grpc.ClientConn {
+	return orderingConnRing(t, 8<<20, register)
+}
+
+func orderingConnRing(t *testing.T, ring uint64, register func(net.Listener) func()) *grpc.ClientConn {
 	t.Helper()
 	name := fmt.Sprintf("shmsc_order_%d", time.Now().UnixNano())
-	lis, err := shmsc.ListenWithOptions(name, shmsc.ListenOptions{RingSize: 8 << 20})
+	lis, err := shmsc.ListenWithOptions(name, shmsc.ListenOptions{RingSize: ring})
 	if err != nil {
 		t.Fatalf("ListenWithOptions: %v", err)
 	}
@@ -221,6 +225,52 @@ func testClientStreamingCloseSendOrdering(t *testing.T) {
 		return nil
 	})
 	t.Logf("%d client-streaming calls of %d x %d bytes, 32-way concurrent", n, msgs, size)
+}
+
+// TestClientStreamingMixedSizeOrdering mixes, on one stream, messages that
+// take the asynchronous proto path (zero-copy sized, pushed onto the frame
+// writer's channel when the inline lock is contended) with messages larger
+// than a third of the ring, which fall back to the whole-message write and
+// may be written inline. The inline whole-message write must not overtake
+// the same stream's earlier async message that the writer goroutine has
+// already taken off its channel but not yet written: tryInlineWrite has to
+// see the stream's protoInFlight, not only an empty channel. A 1 MiB ring
+// puts the large messages (400 KiB) above ring/3.
+func TestClientStreamingMixedSizeOrdering(t *testing.T) {
+	conn := orderingConnRing(t, 1<<20, func(lis net.Listener) func() {
+		s := grpc.NewServer()
+		testgrpc.RegisterTestServiceServer(s, countingServer{})
+		go s.Serve(lis)
+		return s.Stop
+	})
+	c := testgrpc.NewTestServiceClient(conn)
+	const msgs, small, large = 12, 8 << 10, 400 << 10
+	n := hammer(t, 32, 3*time.Second, func(ctx context.Context, _ int) error {
+		stream, err := c.StreamingInputCall(ctx)
+		if err != nil {
+			return err
+		}
+		for i := 0; i < msgs; i++ {
+			size := small
+			if i%2 == 1 {
+				size = large
+			}
+			body := make([]byte, size)
+			binary.BigEndian.PutUint32(body, uint32(i))
+			if err := stream.Send(&testpb.StreamingInputCallRequest{Payload: &testpb.Payload{Body: body}}); err != nil {
+				return fmt.Errorf("Send %d: %v", i, err)
+			}
+		}
+		resp, err := stream.CloseAndRecv()
+		if err != nil {
+			return err
+		}
+		if got := resp.GetAggregatedPayloadSize(); got != msgs {
+			return fmt.Errorf("server received %d messages before end of stream, want %d", got, msgs)
+		}
+		return nil
+	})
+	t.Logf("%d client-streaming calls alternating %d and %d bytes, 32-way concurrent on a 1 MiB ring", n, small, large)
 }
 
 // TestMaxConcurrentStreamsNoSpuriousRefusal is the regression test for

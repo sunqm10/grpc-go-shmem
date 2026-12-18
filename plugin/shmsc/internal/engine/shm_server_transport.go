@@ -507,6 +507,7 @@ func (t *shmServerTransport) piggybackWUForWriter(streamID uint32) {
 // updateFlowControl updates the incoming flow control windows for the
 // transport and all active streams based on the current BDP estimation.
 func (t *shmServerTransport) updateFlowControl(n uint32) {
+	shmBDPUpdatesApplied.Add(1)
 	t.mu.Lock()
 	t.initialWindowSize = int32(n)
 	t.mu.Unlock()
@@ -525,6 +526,7 @@ func (t *shmServerTransport) updateFlowControl(n uint32) {
 
 // sendBDPPing sends a BDP estimation ping to the client.
 func (t *shmServerTransport) sendBDPPing() {
+	shmBDPPingsSent.Add(1)
 	if t.closed.Load() {
 		return
 	}
@@ -548,6 +550,7 @@ func (t *shmServerTransport) rejectNewStream(streamID uint32, msg string) {
 	if shmDebugEnabled {
 		shmDebugf("[DEBUG] shmServerTransport: refusing stream %d: %s", streamID, msg)
 	}
+	shmRefusedStreamsSent.Add(1)
 	_ = t.frameWriter.enqueue(frameEntry{
 		ctx:     context.Background(),
 		fh:      FrameHeader{Type: FrameTypeCANCEL, StreamID: streamID},
@@ -658,7 +661,8 @@ func newShmServerTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*s
 	// Per-transport WU emission threshold. See computeWUThreshold for the
 	// deadlock-correctness note. Atomic for lockless WU emit path.
 	t.wuThreshold.Store(computeWUThreshold(t.initialWindowSize))
-	t.bdpEst = newShmBDPEstimator(uint32(shmInitialWindowSize), t.updateFlowControl)
+	// No BDP estimator: the SHM/H2-1 profile fixes the windows (see the
+	// client transport). t.bdpEst stays nil; every use is guarded.
 
 	max := segment.H.MaxStreams()
 	if max == 0 {
@@ -1140,7 +1144,7 @@ func (t *shmServerTransport) handleMessage(streamID uint32, flags uint8, payload
 
 	// Write the message data to the stream's receive buffer
 	// Use mem.Copy to create a buffer from the payload
-	buf := mem.Copy(payload, mem.DefaultBufferPool())
+	buf := mem.Copy(payload, shmBufferPool)
 	s.write(recvMsg{buffer: buf})
 
 	// If this is the final client message, signal client half-close.
@@ -1337,6 +1341,9 @@ func (t *shmServerTransport) handleCancel(streamID uint32) {
 
 	// Cancel the stream context
 	s.cancel()
+	// The client reset the stream: free requests the handler has not read
+	// (zero-copy views pin the client-to-server ring).
+	s.abandonRecv(status.Error(codes.Canceled, "the client cancelled the stream"))
 
 	// Clear any pending stream-level WU credit before removing the
 	// stream below.
@@ -1940,6 +1947,9 @@ func (t *shmServerTransport) writeStatus(s *shmServerStream, st *status.Status) 
 	} else if shmDebugEnabled {
 		shmDebugf("[DEBUG] shmServerTransport.writeStatus: Successfully wrote TRAILERS frame")
 	}
+	// The handler has returned: free requests it did not read (zero-copy
+	// views pin the client-to-server ring).
+	s.abandonRecv(errStreamDone)
 
 	// Remove stream from active streams and finish draining if needed.
 	var shouldClose bool

@@ -26,40 +26,28 @@ import (
 	"google.golang.org/grpc/mem"
 )
 
-// shmLpmPool backs lpmAccumulator.buf allocations across all SHM
-// transports. Buffers are pooled by power-of-two size and explicitly
-// NOT zeroed on Get — the accumulator immediately overwrites every
-// returned slice with received DATA-frame bytes before the slice is
-// handed to the gRPC layer, so the runtime.memclrNoHeapPointers cost
-// that the default DefaultBufferPool() pays on every Get is pure
-// waste here. Profiling fair-default 1 MiB streaming after the
-// pre-alloc + cross-RPC pooling fixes showed memclr at ~20% of total
-// CPU; switching to a dirty pool eliminates it.
-//
-// The tier set is sourced from mem.DefaultBufferPoolSizeExponents()
-// to keep this dirty variant in lock-step with the default pool
-// (currently 256 B, 4 KiB, 16 KiB, 32 KiB, 128 KiB, 512 KiB, 1 MiB).
-// The 128 KiB / 512 KiB intermediate tiers are particularly relevant
-// for the SHM lpmAccumulator because it allocates ONE contiguous
-// buffer sized to the full LPM length: a 64 KiB LPM (65541 bytes)
-// without those tiers would land in the 1 MiB tier (16× over-
-// allocation) and inflate live heap during the receive window,
-// driving GC scan cost. UDS's recv path is not as sensitive because
-// it keeps each H2 DATA frame as a separate 16 KiB-tier buffer
-// instead of assembling into one contiguous LPM.
-//
-// Requests above the largest tier fall back to the dirty simple pool
-// which does sync.Pool reuse without size-bucketing.
-// shmLpmPool buffers reassembled LPMs. The monolith uses a custom DIRTY
-// binary-tiered pool (google.golang.org/grpc/internal/mem) whose tiers are sized
-// to LPM lengths AND which skips zeroing on Get (the accumulator overwrites
-// every returned byte before use, so zeroing is pure overhead). This
-// self-contained engine (which must not import internal/*) uses the public
-// default buffer pool: it is correctness-equivalent (also tiered; stricter
-// zeroing cannot leak stale bytes), but it PAYS a runtime.memclr on every Get.
-// Restoring a dirty (no-zero), LPM-tiered pool is a tracked performance
-// follow-up.
-var shmLpmPool = mem.DefaultBufferPool()
+// shmBufferPool backs the engine's receive-side buffers: reassembled LPMs
+// (lpmAccumulator), single-frame message copies, and copy-outs of borrowed
+// ring views. It is a public binary-tiered pool (google.golang.org/grpc/mem)
+// with its own tier set, so the plugin does not depend on grpc-go's default
+// pool tiers: 256 B, 4 KiB, 16 KiB, 32 KiB, 128 KiB, 512 KiB, 1 MiB. The
+// 128 KiB and 512 KiB tiers matter because the accumulator allocates ONE
+// contiguous buffer sized to the whole LPM: a 64 KiB message (65541 bytes)
+// would otherwise take a 1 MiB buffer, and the pool zeroes the whole
+// capacity on every Get. Like every public mem pool it zeroes on Get, which
+// is safe (no stale bytes can leak) but costs a memclr of the tier size; a
+// pool that skips it would have to be the plugin's own code. Requests above
+// the largest tier fall back to the pool's simple (untiered) pool.
+var shmBufferPool = func() mem.BufferPool {
+	p, err := mem.NewBinaryTieredBufferPool(8, 12, 14, 15, 17, 19, 20)
+	if err != nil {
+		panic(fmt.Sprintf("shmsc: building the receive buffer pool: %v", err))
+	}
+	return p
+}()
+
+// shmLpmPool is the pool lpmAccumulator and the single-frame copy path use.
+var shmLpmPool = shmBufferPool
 
 // lpmAccumulator reassembles a single in-progress gRPC length-prefixed
 // message (LPM) across multiple HTTP/2 DATA frames. HTTP/2 DATA frames

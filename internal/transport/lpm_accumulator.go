@@ -37,9 +37,9 @@ import (
 // pre-alloc + cross-RPC pooling fixes showed memclr at ~20% of total
 // CPU; switching to a dirty pool eliminates it.
 //
-// The tier set is sourced from mem.DefaultBufferPoolSizeExponents()
-// to keep this dirty variant in lock-step with the default pool
-// (currently 256 B, 4 KiB, 16 KiB, 32 KiB, 128 KiB, 512 KiB, 1 MiB).
+// The tier set is the monolith's own (it no longer follows grpc-go's
+// default pool, whose tiers are stock): 256 B, 4 KiB, 16 KiB, 32 KiB,
+// 128 KiB, 512 KiB, 1 MiB.
 // The 128 KiB / 512 KiB intermediate tiers are particularly relevant
 // for the SHM lpmAccumulator because it allocates ONE contiguous
 // buffer sized to the full LPM length: a 64 KiB LPM (65541 bytes)
@@ -51,11 +51,13 @@ import (
 //
 // Requests above the largest tier fall back to the dirty simple pool
 // which does sync.Pool reuse without size-bucketing.
+var shmLpmPoolSizeExponents = []uint8{8, 12, 14, 15, 17, 19, 20}
+
 var shmLpmPool = func() mem.BufferPool {
-	p, err := imem.NewDirtyBinaryTieredBufferPool(mem.DefaultBufferPoolSizeExponents()...)
+	p, err := imem.NewDirtyBinaryTieredBufferPool(shmLpmPoolSizeExponents...)
 	if err != nil {
-		// Argument list comes from mem.DefaultBufferPoolSizeExponents();
-		// a failure here implies a programming error in imem itself.
+		// A failure here implies a programming error in the tier list
+		// or in imem itself.
 		panic(fmt.Sprintf("shmLpmPool: NewDirtyBinaryTieredBufferPool failed: %v", err))
 	}
 	return p

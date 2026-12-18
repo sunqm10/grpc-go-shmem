@@ -105,6 +105,12 @@ type ShmRing struct {
 	// the eventfd waker is disabled.
 	dataSegWaker *shmDataSegWaker
 
+	// seg is the Segment whose mapping this ring views, set by
+	// Segment.RegisterRing. Zero-copy receive views of the ring are counted
+	// on it so the mapping outlives them (Segment.zcViews). Nil for rings
+	// that were never registered.
+	seg *Segment
+
 	// Adaptive spin state for minimizing latency on fast paths.
 	// These are process-local and help tune spin duration based on workload.
 	dataSpinCutoff  uint32 // Current spin iterations for waiting on data

@@ -622,6 +622,22 @@ type Segment struct {
 	ringsMu sync.Mutex
 	rings   []*ShmRing
 
+	// zcViews counts zero-copy receive views of this mapping that are
+	// still held (handed to the application by the reader, not yet freed).
+	// The gRFC requires the mapping to stay valid until they are released
+	// ("Mapping release MUST wait until outstanding legal borrowed views are
+	// released"), so Close only marks the unmap pending while zcViews > 0
+	// and the last release performs it. A view the application is decoding
+	// is in no queue, so draining queues at Close cannot cover it.
+	//
+	// Views are created only by the reader goroutine, and both transports
+	// stop their reader before Segment.Close, so the count only falls after
+	// Close.
+	zcViews      atomic.Int64
+	unmapPending atomic.Bool
+	unmapDone    atomic.Bool
+	pendingMem   []byte // the mapping, once Close has taken it from Mem
+
 	// dataSegWaker is the per-data-segment per-direction eventfd
 	// waker (the v3.4 production wake primitive on Linux). Set by
 	// CreateSegment (on the listener side) or OpenSegment (claimed
@@ -680,6 +696,7 @@ func (s *Segment) RegisterRing(r *ShmRing) {
 		}
 	}
 	s.rings = append(s.rings, r)
+	r.seg = s
 	// Propagate the segment's per-data-segment eventfd waker (if
 	// any) to this ring. Rings registered against a non-data segment
 	// or before the wake mode is enabled inherit nil and fall through
@@ -867,6 +884,38 @@ func setupDataSegWakeForOpener(seg *Segment) {
 	seg.SetDataSegWaker(w)
 }
 
+// zcViewAcquired records a zero-copy view of this mapping handed out by the
+// reader.
+func (s *Segment) zcViewAcquired() { s.zcViews.Add(1) }
+
+// zcViewReleased records that a zero-copy view was freed, and performs the
+// unmap Close deferred if it was the last one.
+func (s *Segment) zcViewReleased() {
+	if s.zcViews.Add(-1) == 0 && s.unmapPending.Load() {
+		_ = s.finishUnmap()
+	}
+}
+
+// finishUnmap unmaps the mapping Close took over, exactly once. Close sets
+// unmapPending after storing pendingMem and then checks zcViews; a release
+// decrements zcViews and then checks unmapPending, so at least one of them
+// sees the other and the CAS makes the unmap happen once.
+func (s *Segment) finishUnmap() error {
+	if !s.unmapDone.CompareAndSwap(false, true) {
+		return nil
+	}
+	mem := s.pendingMem
+	s.pendingMem = nil
+	if mem == nil {
+		return nil
+	}
+	return unmapMemory(mem)
+}
+
+// ZCViewsOutstanding reports how many zero-copy views of this mapping are
+// still held (for tests and diagnostics).
+func (s *Segment) ZCViewsOutstanding() int64 { return s.zcViews.Load() }
+
 // Close unmaps the memory and closes the file
 func (s *Segment) Close() error {
 	if !s.closed.CompareAndSwap(false, true) {
@@ -938,12 +987,17 @@ func (s *Segment) Close() error {
 	// and must be done explicitly by the logical owner of that communication
 	// channel. Segment.Close() only tears down this process's mapping.
 
-	// Unmap the memory
+	// Unmap the memory, now or, while zero-copy views of it are still held,
+	// when the last one is released (see zcViews).
 	if s.Mem != nil {
-		if err := unmapMemory(s.Mem); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		s.pendingMem = s.Mem
 		s.Mem = nil
+		s.unmapPending.Store(true)
+		if s.zcViews.Load() == 0 {
+			if err := s.finishUnmap(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
 	}
 
 	// Close the file

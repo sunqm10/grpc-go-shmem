@@ -136,9 +136,9 @@ type shmClientTransport struct {
 	// initialStreamWindow is the per-stream send-quota value applied
 	// to each new stream's Stream.sendQuota at NewStream time. When 0
 	// (default), the transport falls back to t.initialWindowSize
-	// (set to shmInitialWindowSize = 32 MiB at construction, or to
-	// the value supplied by DialOptions.InitialWindowSize when the
-	// user passes grpc.WithInitialWindowSize). The chunked write
+	// (set to shmInitialWindowSize = 32 MiB at construction; the
+	// grpc-go window options are not applied to SHM, whose profile
+	// fixes the windows on both peers -- see DialClient). The chunked write
 	// path in the frame-writer goroutine (advanceDeferred CAS-deduct
 	// + per-grant emit) enforces the window symmetrically with the
 	// receiver's inFlow.limit.
@@ -695,6 +695,7 @@ func (t *shmClientTransport) piggybackWUForWriter(streamID uint32) {
 // transport and all active streams based on the current BDP estimation.
 // This mirrors HTTP/2's dynamic window adjustment behavior.
 func (t *shmClientTransport) updateFlowControl(n uint32) {
+	shmBDPUpdatesApplied.Add(1)
 	t.mu.Lock()
 	t.initialWindowSize = int32(n)
 	t.mu.Unlock()
@@ -717,6 +718,7 @@ func (t *shmClientTransport) updateFlowControl(n uint32) {
 
 // sendBDPPing sends a BDP estimation ping to the server.
 func (t *shmClientTransport) sendBDPPing() {
+	shmBDPPingsSent.Add(1)
 	if t.closed.Load() {
 		return
 	}
@@ -860,9 +862,15 @@ func newShmClientTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*s
 	// deadlock this avoids. Atomic so lockless WU emission can read it
 	// without taking sendQuotaMu.
 	t.wuThreshold.Store(computeWUThreshold(t.initialWindowSize))
-	t.bdpEst = newShmBDPEstimator(uint32(shmInitialWindowSize), t.updateFlowControl)
+	// No BDP estimator: the SHM/H2-1 profile fixes the stream and
+	// connection windows for the connection's lifetime (gRFC G3, "MUST NOT
+	// override"), and there is no SETTINGS exchange to tell the peer about
+	// a new window. A completed sample would raise this side's window
+	// without the peer's grant and underflow connInFlow.newLimit below the
+	// 2^31-1 connection window. t.bdpEst stays nil; every use is guarded.
 
 	max := segment.H.MaxStreams()
+	shmDeclaredMaxStreamsSeen.Store(max)
 	if max == 0 {
 		max = uint32(math.MaxUint32)
 	}
@@ -1171,6 +1179,26 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 			}
 			release()
 			continue
+		case FrameTypePING:
+			// A connection-level frame (stream 0): answer it here, before
+			// the stream lookup, which finds no stream 0 and would drop it.
+			// Keepalive is the only liveness mechanism (gRFC G3); a server
+			// with keepalive enabled closes a client that never answers.
+			pongPayload := make([]byte, len(payload))
+			copy(pongPayload, payload)
+			_ = t.frameWriter.enqueue(frameEntry{
+				ctx:     context.Background(),
+				fh:      FrameHeader{Type: FrameTypePONG, Flags: fh.Flags},
+				payload: pongPayload,
+			})
+			release()
+			continue
+		case FrameTypePONG:
+			// The answer to this client's keepalive PING; t.lastRead was
+			// updated above, which is all the keepalive loop needs. There is
+			// no BDP estimator on SHM.
+			release()
+			continue
 		}
 
 		// Dispatch frame to appropriate stream.
@@ -1274,7 +1302,7 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 				if shmDebugEnabled {
 					shmDebugf("[DEBUG] shmClientTransport: MESSAGE delivering copied payload (len=%d) to stream %d", len(payload), fh.StreamID)
 				}
-				buf := mem.Copy(payload, mem.DefaultBufferPool())
+				buf := mem.Copy(payload, shmBufferPool)
 				stream.write(recvMsg{buffer: buf})
 			}
 			// Yield to the app goroutine that was just goready'd by the channel
@@ -1315,29 +1343,6 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 			if shmDebugEnabled {
 				shmDebugf("[DEBUG] shmClientTransport: MESSAGE delivered to stream %d", fh.StreamID)
 			}
-
-		case FrameTypePING:
-			// Respond with PONG carrying the same opaque data.
-			pongPayload := make([]byte, len(payload))
-			copy(pongPayload, payload)
-			_ = t.frameWriter.enqueue(frameEntry{
-				ctx:     context.Background(),
-				fh:      FrameHeader{Type: FrameTypePONG, Flags: fh.Flags},
-				payload: pongPayload,
-			})
-			release()
-
-		case FrameTypePONG:
-			// Check if this is a BDP ping acknowledgment
-			if t.bdpEst != nil && len(payload) >= 8 {
-				var data [8]byte
-				copy(data[:], payload[:8])
-				if data == bdpPingData {
-					t.bdpEst.calculate()
-				}
-			}
-			release()
-			continue
 
 		case FrameTypeTRAILERS:
 			// Server sent trailers (end of stream)
@@ -1393,6 +1398,7 @@ func (t *shmClientTransport) processIncomingData(ctx context.Context) {
 				// limit, or draining): unprocessed, so grpc-go may
 				// transparently retry it. The transport never replays it.
 				release()
+				shmRefusedStreamsReceived.Add(1)
 				stream.unprocessed.Store(true)
 				st := status.New(codes.Unavailable, "transport: stream refused by the server (RST_STREAM REFUSED_STREAM)")
 				t.closeStream(stream, st.Err(), false, 0, st, nil, false)

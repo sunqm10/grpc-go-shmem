@@ -120,7 +120,7 @@ type ShmClientTransport struct {
 	// via shmFrameWriter.deferredProto.
 	connSendQuota atomic.Int64
 	streamInFlow          map[uint32]*inFlow
-	connInFlow            trInFlow
+	connInFlow            shmTrInFlow
 	maxConcurrentStreams  uint32
 	streamQuota           int64
 	streamsQuotaAvailable chan struct{}
@@ -872,7 +872,7 @@ func NewShmClientTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*S
 	t.kpDormancyCond = sync.NewCond(&t.mu)
 	// Initialize connection-level flow control windows to the HTTP/2 maximum.
 	t.connSendQuota.Store(int64(maxWindowSize))
-	t.connInFlow = trInFlow{limit: uint32(maxWindowSize)}
+	t.connInFlow = shmTrInFlow{limit: uint32(maxWindowSize)}
 	t.connInFlow.updateEffectiveWindowSize()
 
 	// Initialize BDP estimation for dynamic flow control (RFC A73 Phase 5).
@@ -2089,6 +2089,9 @@ func (t *ShmClientTransport) closeStream(s *ClientStream, err error, rst bool, _
 
 // writeProto serializes a proto.Message directly into the ring buffer,
 // bypassing the standard encode→copy path.
+// canWriteProto: the SHM transport offers INLINE_TX.
+func (t *ShmClientTransport) canWriteProto() bool { return true }
+
 func (t *ShmClientTransport) writeProto(s *ClientStream, msg any, opts *WriteOptions) (bool, error) {
 	pm, ok := msg.(protoMessage)
 	if !ok {

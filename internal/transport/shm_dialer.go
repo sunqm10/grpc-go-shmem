@@ -358,7 +358,7 @@ func DialShm(ctx context.Context, addr string, opts *DialOptions) (ClientTranspo
 		// flow-control state machine.
 		if opts.InitialConnWindowSize > 0 {
 			clientTransport.connSendQuota.Store(int64(opts.InitialConnWindowSize))
-			clientTransport.connInFlow = trInFlow{limit: uint32(opts.InitialConnWindowSize)}
+			clientTransport.connInFlow = shmTrInFlow{limit: uint32(opts.InitialConnWindowSize)}
 			clientTransport.connInFlow.updateEffectiveWindowSize()
 		}
 		if opts.InitialWindowSize > 0 {

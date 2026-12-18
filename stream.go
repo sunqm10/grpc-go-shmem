@@ -679,6 +679,7 @@ func (a *csAttempt) newStream() error {
 		return toRPCErr(nse.Err)
 	}
 	a.transportStream = s
+	a.cs.inlineTx.Store(streamCanWriteProto(s))
 	a.ctx = s.Context()
 	a.parser = parser{r: s, bufferPool: a.cs.cc.dopts.copts.BufferPool}
 	return nil
@@ -705,6 +706,12 @@ type clientStream struct {
 	retryThrottler *retryThrottler // The throttler active when the RPC began.
 
 	binlogs []binarylog.MethodLogger
+
+	// inlineTx records whether the current attempt's transport stream
+	// offers INLINE_TX (WriteProto), set when the attempt's stream is
+	// created. HTTP/2 streams do not, and SendMsg then takes the upstream
+	// path unchanged.
+	inlineTx atomic.Bool
 
 	mu                      sync.Mutex
 	numRetries              int // exclusive of transparent retry attempt(s)
@@ -1116,29 +1123,18 @@ func (cs *clientStream) SendMsg(m any) (err error) {
 	// until binlogs need to materialize. Encoding is idempotent via
 	// ensureEncoded; cleanup tracks whether the buffers ever
 	// materialised.
-	canZC := cs.compressorV0 == nil && cs.compressorV1 == nil
-	if canZC {
-		// Two gates:
-		//   1. Name() == "proto" — names the codec class.
-		//   2. Implements bufferPoolMarshaler — identifies the built-
-		//      in gRPC proto codec (which is the only codec for which
-		//      the SHM transport's WriteProto path is wire-compatible,
-		//      because that path calls protobuf marshal directly,
-		//      bypassing cs.codec entirely). A user-registered
-		//      "proto"-named v1 codec is rejected here because the
-		//      codecV1Bridge does NOT implement bufferPoolMarshaler;
-		//      the standard sendMsg path preserves that codec's
-		//      marshal semantics. A user-registered v2 codec named
-		//      "proto" that DOES implement bufferPoolMarshaler is
-		//      opting into the SHM-direct-marshal contract and is
-		//      their responsibility.
-		nc, ok := cs.codec.(interface{ Name() string })
-		canZC = ok && nc.Name() == "proto"
-		if canZC {
-			_, isBuiltin := cs.codec.(bufferPoolMarshaler)
-			canZC = isBuiltin
-		}
-	}
+	//
+	// Gates, cheapest first:
+	//  1. the attempt's transport stream offers INLINE_TX (recorded once
+	//     per attempt in newStream). HTTP/2 streams never do, so they go
+	//     straight to the standard path below, unchanged from upstream: no
+	//     proto.Size, no WriteProto call.
+	//  2. no compression.
+	//  3. the codec is grpc-go's built-in proto codec, the only one whose
+	//     wire bytes WriteProto reproduces (it calls protobuf marshal
+	//     directly and bypasses cs.codec). A user codec registered as
+	//     "proto" keeps its own marshal semantics on the standard path.
+	canZC := cs.inlineTx.Load() && cs.compressorV0 == nil && cs.compressorV1 == nil && isBuiltinProtoCodec(cs.codec)
 	if canZC {
 		pm, isProtoMsg := m.(proto.Message)
 		if isProtoMsg {
@@ -2058,6 +2054,9 @@ type ServerStream interface {
 type serverStream struct {
 	ctx   context.Context
 	s     transport.ServerStreamIface
+	// inlineTx records whether s offers INLINE_TX (WriteProto); HTTP/2
+	// streams do not, and SendMsg then takes the upstream path unchanged.
+	inlineTx bool
 	p     parser
 	codec baseCodec
 	desc  *StreamDesc
@@ -2173,23 +2172,14 @@ func (ss *serverStream) SendMsg(m any) (err error) {
 		ss.sendCompressorName = sendCompressorsName
 	}
 
-	// Zero-copy fast path: when codec is proto, no compression, and the
-	// message is a native proto.Message, serialize directly into the ring.
-	// No retry concerns on the server side.
-	if ss.compressorV0 == nil && ss.compressorV1 == nil {
-		// Two-gate codec check (see client SendMsg above for rationale):
-		// Name()=="proto" plus implements bufferPoolMarshaler identifies
-		// the built-in v2 proto codec. The v1 codec bridge does not
-		// implement bufferPoolMarshaler, so a custom v1 codec named
-		// "proto" falls through to the standard send path and keeps its
-		// own marshal semantics.
-		nc, hasName := ss.codec.(interface{ Name() string })
-		isProtoCodec := hasName && nc.Name() == "proto"
-		if isProtoCodec {
-			_, isBuiltin := ss.codec.(bufferPoolMarshaler)
-			isProtoCodec = isBuiltin
-		}
-		if isProtoCodec {
+	// Zero-copy fast path: when the transport stream offers INLINE_TX (the
+	// SHM transports; never HTTP/2, which takes the standard path below
+	// unchanged), the codec is the built-in proto codec, there is no
+	// compression and the message is a native proto.Message, serialize
+	// directly into the ring. No retry concerns on the server side. See
+	// the client SendMsg for the gates.
+	if ss.inlineTx && ss.compressorV0 == nil && ss.compressorV1 == nil {
+		if isBuiltinProtoCodec(ss.codec) {
 			if pm, ok := m.(proto.Message); ok {
 				pSize := proto.Size(pm)
 				if pSize > ss.maxSendMessageSize {
@@ -2208,7 +2198,7 @@ func (ss *serverStream) SendMsg(m any) (err error) {
 								binlog.Log(ss.ctx, sh)
 							}
 						}
-						binData, encErr := encode(ss.codec, m, ss.p.bufferPool)
+						binData, encErr := encode(ss.codec, m)
 						if encErr == nil {
 							sm := &binarylog.ServerMessage{Message: binData.Materialize()}
 							binData.Free()
@@ -2378,21 +2368,13 @@ func MethodFromServerStream(stream ServerStream) (string, bool) {
 // compression was made and therefore whether the payload needs to be freed in
 // addition to the returned data. Freeing the payload if the returned boolean is
 // false can lead to undefined behavior.
-//
-// pool is the channel-scoped mem.BufferPool from dial / server options.
-// It is forwarded to encode so that pool-aware codecs (proto codec
-// implements bufferPoolMarshaler) marshal directly into the channel
-// pool instead of falling back to mem.DefaultBufferPool. The shared
-// memory transport uses this hook to install a tightly sized pool that
-// eliminates the per-Get overshoot the default tiered pool incurs on
-// payloads just above a tier boundary (e.g. 4 KiB → 16 KiB).
 func prepareMsg(m any, codec baseCodec, cp Compressor, comp encoding.Compressor, pool mem.BufferPool) (hdr []byte, data, payload mem.BufferSlice, pf payloadFormat, err error) {
 	if preparedMsg, ok := m.(*PreparedMsg); ok {
 		return preparedMsg.hdr, preparedMsg.encodedData, preparedMsg.payload, preparedMsg.pf, nil
 	}
 	// The input interface is not a prepared msg.
 	// Marshal and Compress the data at this point
-	data, err = encode(codec, m, pool)
+	data, err = encode(codec, m)
 	if err != nil {
 		return nil, nil, nil, 0, err
 	}

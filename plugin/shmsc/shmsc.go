@@ -62,9 +62,15 @@
 //   - Transport-level stats events (OutHeader/InHeader/InTrailer) are not
 //     forwarded; grpc-go's payload and lifecycle stats still fire.
 //   - These D1 BuildOptions are not honored: UserAgent, Dialer, BufferPool,
-//     MaxHeaderListSize, server HeaderTableSize (the SHM framing does not use
-//     HPACK), server ConnectionTimeout, and server Keepalive/KeepalivePolicy
-//     from BuildOptions (server keepalive uses the listener configuration).
+//     MaxHeaderListSize, server HeaderTableSize (SHM/H2-1 fixes the HPACK
+//     dynamic table at 4096 bytes and has no SETTINGS to change it), server
+//     ConnectionTimeout, and server Keepalive/KeepalivePolicy from
+//     BuildOptions (server keepalive uses the listener configuration).
+//   - The grpc-go flow-control window options (InitialWindowSize,
+//     InitialConnWindowSize) are not applied: the SHM/H2-1 profile fixes the
+//     windows on both peers. A per-connection stream limit is declared with
+//     ListenOptions.MaxStreams; grpc.MaxConcurrentStreams alone is enforced by
+//     the server but cannot reach SHM clients.
 //   - Malformed inbound frames surface a stream error but do not force
 //     connection-level termination; this transport assumes a trusted, same-host
 //     peer (both endpoints share the segment).

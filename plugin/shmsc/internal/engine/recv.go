@@ -120,7 +120,7 @@ func copyOutIfBorrowed(buf mem.Buffer, borrowed func([]byte) bool) mem.Buffer {
 	if buf == nil || !borrowed(buf.ReadOnlyData()) {
 		return buf
 	}
-	owned := mem.Copy(buf.ReadOnlyData(), mem.DefaultBufferPool())
+	owned := mem.Copy(buf.ReadOnlyData(), shmBufferPool)
 	buf.Free()
 	return owned
 }

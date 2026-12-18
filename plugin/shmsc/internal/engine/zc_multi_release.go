@@ -58,6 +58,7 @@ import "sync"
 
 type zcMultiAnchorReleasePool struct {
 	ring      *ShmRing
+	seg       *Segment // counts this view so the mapping outlives it; nil if the ring was never registered
 	seq       uint64
 	ringSlice []byte // slice header lives here so mem.NewBuffer(&pool.ringSlice, pool) has no per-call escape
 }
@@ -72,8 +73,12 @@ var zcMultiAnchorReleasePoolSync = sync.Pool{
 func newZcMultiAnchorReleasePool(ring *ShmRing, seq uint64, ringMem []byte) *zcMultiAnchorReleasePool {
 	p := zcMultiAnchorReleasePoolSync.Get().(*zcMultiAnchorReleasePool)
 	p.ring = ring
+	p.seg = ring.seg
 	p.seq = seq
 	p.ringSlice = ringMem
+	if p.seg != nil {
+		p.seg.zcViewAcquired()
+	}
 	return p
 }
 
@@ -87,17 +92,21 @@ func (p *zcMultiAnchorReleasePool) Put(_ *[]byte) {
 		return
 	}
 	ring := p.ring
+	seg := p.seg
 	seq := p.seq
 	p.ring = nil
+	p.seg = nil
 	p.ringSlice = nil
 	// Recycle the pool struct AFTER nilling our copies of the fields so
 	// a racing double-Put can't observe a partially-recycled pool.
 	defer zcMultiAnchorReleasePoolSync.Put(p)
-	if isRingClosed(ring) {
-		// Ring closed: skip the actual release call (segment may be
-		// unmapped). Slot state remains "released" but the anchor never
-		// gets prefix-walked; that is acceptable at shutdown.
-		return
+	if !isRingClosed(ring) {
+		ring.ReleaseMultiAnchor(seq)
 	}
-	ring.ReleaseMultiAnchor(seq)
+	// Ring closed: the release is skipped (the anchor is never
+	// prefix-walked, which is fine at shutdown). Either way this view no
+	// longer holds the mapping; the last one out performs a deferred unmap.
+	if seg != nil {
+		seg.zcViewReleased()
+	}
 }

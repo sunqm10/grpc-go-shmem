@@ -82,9 +82,7 @@ func (fc *frameCounter) get(from string, typ engine.H2FrameType, ack bool) int {
 // credited, lifting the peer's connection window past 2^31-1 by the size of
 // the first message received on the connection, in both directions.
 //
-// It also pins what the estimator puts on the wire: exactly one PING from
-// each peer per connection. The client never answers the server's PING and
-// discards the server's PING ACK, so neither estimator completes a sample.
+// It also pins that no BDP estimator runs: no PING from either peer.
 func TestBDPEstimatorSendsNoSettings(t *testing.T) {
 	prof := int64(engine.ShmInitialWindowSize())
 	l := newFCLedger(prof, prof)
@@ -125,17 +123,15 @@ func TestBDPEstimatorSendsNoSettings(t *testing.T) {
 			fc.get(from, engine.H2FramePING, false), fc.get(from, engine.H2FramePING, true),
 			fc.get(from, engine.H2FrameWINDOWUPDATE, false), fc.get(from, engine.H2FrameDATA, false))
 	}
-	// One BDP PING per peer: add() re-arms only after calculate(), which
-	// needs a PING ACK that never comes back (see above), so
-	// updateFlowControl never runs. If this changes, updateFlowControl
-	// becomes live and must be reviewed against the fixed-parameter profile
-	// before this expectation is relaxed: it raises the initial window used
-	// for new streams' SEND quota without the peer having granted it, and
-	// connInFlow.newLimit(n) underflows when n is below the 2^31-1 profile
-	// connection window.
+	// No PING at all: the SHM/H2-1 profile fixes the windows, so neither
+	// peer runs a BDP estimator. A live estimator would raise the initial
+	// window used for new streams' SEND quota without the peer having
+	// granted it, and connInFlow.newLimit(n) underflows when n is below the
+	// 2^31-1 profile connection window. Keepalive PINGs (answered since the
+	// client handles stream-0 PING) are off in this test.
 	for _, from := range []string{"client", "server"} {
-		if n := fc.get(from, engine.H2FramePING, false); n != 1 {
-			t.Errorf("%s sent %d PINGs, want exactly 1 (the BDP estimator's only sample)", from, n)
+		if n := fc.get(from, engine.H2FramePING, false); n != 0 {
+			t.Errorf("%s sent %d PINGs, want 0 (no BDP estimator on SHM)", from, n)
 		}
 	}
 	l.check(t)

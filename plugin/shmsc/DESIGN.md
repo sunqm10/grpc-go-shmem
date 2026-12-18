@@ -33,8 +33,14 @@ headers/trailers/status, and be told when the stream and the connection finish.
 Before this work those operations were typed against the concrete
 `*internal/transport.ClientStream` / `*ServerStream`. A transport living outside `internal/` could
 therefore never be substituted, no matter how complete it was. Widening those call sites to
-interfaces (`ClientStreamIface` / `ServerStreamIface`) is the enabling change, and it is the only
-change to core semantics: no wire format, no RPC behavior, and no default-path code is altered.
+interfaces (`ClientStreamIface` / `ServerStreamIface`) is the enabling change. It does not change
+the wire format or RPC behavior, but it is not free of default-path code: the branch is
+v1.86.0 plus a listed set of core patches (see the bench branch's `benchmark/shmsccmp/HANDOFF.md`,
+"Core patches"), for example the stream interfaces and the `ct` interface in
+`internal/transport.ClientStream`, which the HTTP/2 path also goes through. Performance patches
+that only the SHM transports need (buffer-pool tiers, an unmarshal fast path, encode with a
+channel pool, a locked connection flow controller) are not in core: the plugin builds its own
+pool through the public `mem` API, and INLINE_TX is entered only for streams that offer it.
 
 ## 4. The seam
 
