@@ -351,6 +351,19 @@ func (r *ShmRing) drainReleasedAnchorPrefix() {
 				return
 			}
 			r.publishTarget(hdr, atomic.LoadUint64(&r.zcDeferredTarget))
+			// That publish can advance the read index (commits deferred
+			// while views were held): wake a writer waiting for space,
+			// as every other read-index advance does. Without it a
+			// writer waiting for room for a large chunk slept forever on
+			// a ring that had become empty.
+			if hdr.ContigWaiters() > 0 {
+				hdr.IncrementContigSequence()
+				r.signalContig(&hdr.contigSeq)
+			}
+			if hdr.SpaceWaiters() > 0 {
+				hdr.IncrementSpaceSequence()
+				r.signalSpace(&hdr.spaceSeq)
+			}
 			return
 		}
 		slot := &r.anchorSlots[cur%zcAnchorBudgetCount]
