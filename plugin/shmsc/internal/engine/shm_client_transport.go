@@ -228,8 +228,15 @@ type shmClientTransport struct {
 	// onClose is a callback invoked when the transport is closed.
 	// This is used by ClientConn/addrConn to track connectivity state.
 	// RFC A73: Required for proper subchannel lifecycle management.
-	onClose     func(GoAwayInfo)
-	onCloseOnce sync.Once
+	//
+	// The reader goroutine starts before the plugin bridge installs the
+	// callback (SetOnClose), so a GOAWAY or a close can come first: onCloseMu
+	// guards both, and a close that finds no callback is remembered
+	// (closePending) and delivered by SetOnClose.
+	onCloseMu     sync.Mutex
+	onClose       func(GoAwayInfo)
+	closePending  bool
+	closeNotified bool
 
 	// authInfo stores the authentication information from security handshake.
 	authInfo credentials.AuthInfo
@@ -892,7 +899,16 @@ func newShmClientTransport(segment *Segment, localAddr, remoteAddr net.Addr) (*s
 // SetOnClose sets the callback to be invoked when the transport is closed.
 // RFC A73: This integrates with gRPC's ClientConn connectivity state management.
 func (t *shmClientTransport) SetOnClose(f func(GoAwayInfo)) {
+	t.onCloseMu.Lock()
 	t.onClose = f
+	fire := f != nil && t.closePending && !t.closeNotified
+	if fire {
+		t.closeNotified = true
+	}
+	t.onCloseMu.Unlock()
+	if fire {
+		f(GoAwayInfo{Reason: t.goAwayReason})
+	}
 }
 
 // notifyClose invokes the onClose callback exactly once: on the first GOAWAY
@@ -900,12 +916,24 @@ func (t *shmClientTransport) SetOnClose(f func(GoAwayInfo)) {
 // grpc-go keeps picking this transport, and a draining transport refuses every
 // new stream with a transparently retryable error, so new RPCs would spin on
 // it until their deadline.
+//
+// If the callback is not installed yet (the reader starts before
+// SetOnClose), the notification is kept and SetOnClose delivers it.
 func (t *shmClientTransport) notifyClose() {
-	t.onCloseOnce.Do(func() {
-		if t.onClose != nil {
-			t.onClose(GoAwayInfo{Reason: t.goAwayReason})
-		}
-	})
+	t.onCloseMu.Lock()
+	if t.closeNotified {
+		t.onCloseMu.Unlock()
+		return
+	}
+	f := t.onClose
+	if f == nil {
+		t.closePending = true
+		t.onCloseMu.Unlock()
+		return
+	}
+	t.closeNotified = true
+	t.onCloseMu.Unlock()
+	f(GoAwayInfo{Reason: t.goAwayReason})
 }
 
 // ConfigureKeepalive sets keepalive parameters and starts the keepalive

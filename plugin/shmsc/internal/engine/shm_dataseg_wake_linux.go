@@ -250,11 +250,16 @@ type shmDataSegWaker struct {
 	// skip the SetReadDeadline syscall when redundant. See Wait().
 	deadlineSet atomic.Uint32
 	// parkers counts the number of goroutines currently inside
-	// WaitForChange on this side (between increment-on-entry and
-	// decrement-on-exit). Used to skip the wrong-parker cascade
-	// RewakeLocal when this G is the only parker, preventing
-	// self-spin in caller's outer-retry loop.
+	// WaitForChange on this side (diagnostics).
 	parkers atomic.Int32
+
+	// Single reader with broadcast (see WaitForChange): at most one
+	// goroutine per side reads the eventfd at a time (reading); the
+	// others wait on gen, which the reader closes when its Read returns,
+	// so every wake reaches every same-side parker.
+	mu      sync.Mutex
+	reading bool
+	gen     chan struct{} // created by the first follower of a read; nil if none
 }
 
 // newShmDataSegWakerPair creates TWO eventfds (one per direction)
@@ -415,49 +420,34 @@ func (w *shmDataSegWaker) Wait(timeout time.Duration) (uint64, error) {
 	return 0, err
 }
 
-// WaitForChange parks on the eventfd until the uint32 at addr changes
-// away from val (the condition the caller wants), the waker is
-// Close()d, or timeout elapses.
+// WaitForChange parks until the uint32 at addr may have changed away from
+// val (the caller's condition), the waker is Close()d, or timeout elapses.
+// It may return nil with addr unchanged; the caller's outer loop (e.g.
+// ring.go's waitForData) re-checks the ring and parks again.
 //
-// Fan-out correctness in counter mode:
+// Several goroutines of one side can park at once on one eventfd: the H2
+// reader on dataSeq and the frame writer on spaceSeq/contigSeq under
+// back-pressure. They share one counter, and a goroutine blocked in Read
+// holds the *os.File read lock, so a second one cannot even reach the
+// kernel until the first returns. The earlier design (each parker Read the
+// eventfd and hand a wake it did not need back with RewakeLocal, gated by a
+// parker count) lost wakes: a wake that arrived while the writer was about
+// to park was consumed by the parked reader, which saw only one parker and
+// kept it, and the writer then slept on an empty counter while the peer
+// waited for its data - a deadlock seen on Linux with large messages on a
+// 1 MiB ring (TestClientStreamingMixedSizeOrdering).
 //
-// Production has up to 2 parkers per side on the same direction's
-// eventfd (H2 reader on dataSeq + H2 writer on spaceSeq under
-// back-pressure). Peer Wake = +1 to our counter. Our Read drains
-// the entire accumulated counter, which can swallow wakes meant
-// for OTHER same-side parkers when several peer signals coalesce
-// faster than we can react.
+// Now:
+//   - the condition is checked before parking, so a change that happened
+//     before the call is never slept through;
+//   - one goroutine at a time reads the eventfd (the leader); the others
+//     wait on a channel that the leader closes when its Read returns, so a
+//     wake is seen by every same-side parker, whoever it was meant for.
+//     Each re-checks its own condition and parks again if still unmet,
+//     one of them as the next leader.
 //
-// Two cascade primitives handle the two fan-out cases:
-//
-//  1. "Right parker, but stole extras" (the realistic N=2 case):
-//     Wait returns n = drained count. If n > 1, we know there were
-//     wakes intended for other parkers. We write ONE wake back to
-//     OUR OWN counter via RewakeLocal so the next edge fires for
-//     them. Edge-triggered netpoll requires the counter to
-//     transition from 0 to non-zero, which is satisfied because we
-//     just drained to 0 in Wait. Capped at 1 because production has
-//     at most 2 parkers per side (uncapped would create O(n^2)
-//     feedback).
-//
-//  2. "Wrong parker" (kernel woke the wrong G of two parked):
-//     After Wait + redistribute, we check OUR condition. If unmet
-//     AND parkers > 1, RewakeLocal once to hand the wake off to
-//     the other parker. The parker-count gate prevents a solo
-//     parker from writing-to-self-and-reading-back in a self-spin.
-//
-// Always returns after a single Wait + condition check (no internal
-// retry loop). The caller's outer-retry loop (e.g., ring.go's
-// waitForData) handles re-parking when our own condition is still
-// unmet. This is correct because: (a) a wake we received with our
-// condition unmet has been handed off via RewakeLocal, (b) the next
-// producer signal will wake us via a fresh edge fire.
-//
-// Returns:
-//   - nil: addr changed (caller's condition met)
-//   - ErrRingClosed / ErrFutexTimeout / other errors as in Wait()
-//   - nil with addr unchanged: wrong-parker case; caller's outer
-//     loop should re-check ring state and re-park if still unmet
+// A solo parker (the usual case: only the reader) pays two uncontended
+// mutex operations around its Read.
 func (w *shmDataSegWaker) WaitForChange(addr *uint32, val uint32, timeout time.Duration) error {
 	if w == nil {
 		return errors.New("nil waker")
@@ -465,35 +455,56 @@ func (w *shmDataSegWaker) WaitForChange(addr *uint32, val uint32, timeout time.D
 	w.parkers.Add(1)
 	defer w.parkers.Add(-1)
 
-	n, err := w.Wait(timeout)
-	if err != nil {
-		return err
-	}
-	// Drained counter > 1: extras were intended for other same-
-	// side parker. Redistribute one wake back to OUR own counter
-	// so its edge fires (counter went 0 after our Read; first
-	// write fires the edge). Capped at 1 because production has
-	// at most 2 parkers per side; an O(n) loop would create an
-	// O(n^2) feedback storm.
-	if n > 1 {
-		w.RewakeLocal()
-	}
 	if atomic.LoadUint32(addr) != val {
-		// Caller's condition met; happy path.
 		return nil
 	}
-	// Wrong parker: our condition is unmet, so the wake was meant
-	// for another same-side parker. Cascade ONLY if another parker
-	// is currently waiting -- otherwise we'd just write to our own
-	// counter and the caller's outer-retry loop would self-spin
-	// reading our own write. parkers > 1 means at least one other
-	// goroutine is inside WaitForChange on this side.
-	if w.parkers.Load() > 1 {
-		w.RewakeLocal()
-	} else {
-		atomic.AddUint64(&shmDataSegFanOutBailout, 1)
+	w.mu.Lock()
+	if w.reading {
+		// Follower: wait for the leader's Read to return.
+		if w.gen == nil {
+			w.gen = make(chan struct{})
+		}
+		ch := w.gen
+		w.mu.Unlock()
+		// Re-check after registering: a change between the check above and
+		// here may already have been read by the leader.
+		if atomic.LoadUint32(addr) != val {
+			return nil
+		}
+		if timeout > 0 {
+			t := time.NewTimer(timeout)
+			defer t.Stop()
+			select {
+			case <-ch:
+			case <-t.C:
+				return ErrFutexTimeout
+			}
+		} else {
+			<-ch
+		}
+		if w.closed.Load() != 0 {
+			return ErrRingClosed
+		}
+		return nil
 	}
-	return nil
+	w.reading = true
+	w.mu.Unlock()
+
+	var err error
+	// Re-check now that we are the reader: a wake for this change may
+	// have been consumed by the previous leader.
+	if atomic.LoadUint32(addr) == val {
+		_, err = w.Wait(timeout)
+	}
+
+	w.mu.Lock()
+	w.reading = false
+	if w.gen != nil {
+		close(w.gen)
+		w.gen = nil
+	}
+	w.mu.Unlock()
+	return err
 }
 
 // Close releases this side's read-end eventfd FD. Peer-read FD is
