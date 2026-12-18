@@ -55,7 +55,6 @@ import (
 	"google.golang.org/grpc/experimental/shm"
 	imem "google.golang.org/grpc/internal/mem"
 	"google.golang.org/grpc/internal/transport"
-	"google.golang.org/grpc/mem"
 	testgrpc "google.golang.org/grpc/interop/grpc_testing"
 	testpb "google.golang.org/grpc/interop/grpc_testing"
 )
@@ -130,11 +129,10 @@ func TestMain(m *testing.M) {
 	// not SHM-only.
 	if os.Getenv("BENCH_DIRTY_DEFAULT_POOL") == "1" {
 		// Build the dirty variant from the same tier list the stock
-		// mem.DefaultBufferPool() uses, so the A/B comparison isolates
-		// just the per-Get memclr cost (dirty skips it). The tier list
-		// is sourced from mem.DefaultBufferPoolSizeExponents() to avoid
-		// drift between this bench and the production pool definition.
-		dirty, err := imem.NewDirtyBinaryTieredBufferPool(mem.DefaultBufferPoolSizeExponents()...)
+		// mem.DefaultBufferPool() uses (v1.86.0: 256 B, 4 KiB, 16 KiB,
+		// 32 KiB, 1 MiB), so the A/B comparison isolates just the per-Get
+		// memclr cost (dirty skips it).
+		dirty, err := imem.NewDirtyBinaryTieredBufferPool(8, 12, 14, 15, 20)
 		if err != nil {
 			panic(fmt.Sprintf("BENCH_DIRTY_DEFAULT_POOL init failed: %v", err))
 		}
