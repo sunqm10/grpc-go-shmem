@@ -112,6 +112,16 @@ type ListenOptions struct {
 	// ring. Messages larger than the ring are still carried (they are written
 	// in chunks), but a smaller ring bounds how much can be in flight.
 	RingSize uint64
+
+	// MaxStreams is the per-connection concurrent stream limit this listener
+	// declares in the data segment of every connection it accepts (gRFC G3:
+	// the segment's MaxStreams). The client reads it at connect time and
+	// queues calls above it, as an HTTP/2 client does for
+	// SETTINGS_MAX_CONCURRENT_STREAMS; the server enforces it. Zero declares
+	// no limit (the default). A server that also sets
+	// grpc.MaxConcurrentStreams should use the same value: that option
+	// alone cannot reach SHM clients, which would then see refused streams.
+	MaxStreams uint32
 }
 
 // ListenWithOptions is Listen with explicit options.
@@ -126,6 +136,9 @@ func ListenWithOptions(name string, opts ListenOptions) (net.Listener, error) {
 	lis, err := engine.NewShmListener(&engine.ShmAddr{Name: name}, 2*ring, ring, ring)
 	if err != nil {
 		return nil, err
+	}
+	if opts.MaxStreams > 0 {
+		lis.SetMaxStreams(opts.MaxStreams)
 	}
 	return NewListener(lis), nil
 }

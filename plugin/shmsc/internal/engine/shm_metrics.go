@@ -83,3 +83,76 @@ var (
 	// concurrent connQuota mutation.
 	shmCASRollback atomic.Uint64
 )
+
+// Runtime evidence for benchmark reports: what this process's transports
+// actually did on the wire, so a results file can show that the SHM/H2-1
+// profile was in effect instead of quoting configured constants. Each
+// process sees one direction's DATA as receiver (a client receives
+// server-to-client, a server client-to-server), so the two processes of a
+// connection together cover both directions.
+var (
+	shmMaxDataFrameRecvC2S    atomic.Uint64 // largest DATA payload received on a client-to-server ring
+	shmMaxDataFrameRecvS2C    atomic.Uint64 // largest DATA payload received on a server-to-client ring
+	shmWindowUpdatesSent      atomic.Uint64 // WINDOW_UPDATE frames written
+	shmPingsReceived          atomic.Uint64 // PING frames (not ACKs) received
+	shmBDPPingsSent           atomic.Uint64 // BDP estimator PINGs written (0: no estimator on SHM)
+	shmBDPUpdatesApplied      atomic.Uint64 // BDP window updates applied (0: no estimator on SHM)
+	shmRefusedStreamsSent     atomic.Uint64 // RST_STREAM(REFUSED_STREAM) written by a server
+	shmRefusedStreamsReceived atomic.Uint64 // RST_STREAM(REFUSED_STREAM) received by a client
+	shmDeclaredMaxStreamsSeen atomic.Uint32 // MaxStreams a client last read from a data segment header
+)
+
+// observeFrameReceived records a received frame header for the runtime
+// counters. One load (and rarely a CAS) per frame.
+func observeFrameReceived(rx *ShmRing, fh H2FrameHeader) {
+	switch fh.Type {
+	case H2FrameDATA:
+		c := &shmMaxDataFrameRecvS2C
+		if rx.hdrOff == uintptr(alignTo64(SegmentHeaderSize)) {
+			c = &shmMaxDataFrameRecvC2S
+		}
+		n := uint64(fh.Length)
+		for {
+			cur := c.Load()
+			if n <= cur || c.CompareAndSwap(cur, n) {
+				break
+			}
+		}
+	case H2FramePING:
+		if fh.Flags&H2FlagAck == 0 {
+			shmPingsReceived.Add(1)
+		}
+	}
+}
+
+// RuntimeCounters is a snapshot of the runtime evidence counters.
+type RuntimeCounters struct {
+	MaxDataFrameReceivedClientToServer uint64
+	MaxDataFrameReceivedServerToClient uint64
+	WindowUpdatesSent                  uint64
+	WindowGrownBytes                   uint64
+	PreCreditBytes                     uint64
+	PingsReceived                      uint64
+	BDPPingsSent                       uint64
+	BDPUpdatesApplied                  uint64
+	RefusedStreamsSent                 uint64
+	RefusedStreamsReceived             uint64
+	DeclaredMaxStreamsSeen             uint32
+}
+
+// SnapshotRuntimeCounters returns the process-wide runtime counters.
+func SnapshotRuntimeCounters() RuntimeCounters {
+	return RuntimeCounters{
+		MaxDataFrameReceivedClientToServer: shmMaxDataFrameRecvC2S.Load(),
+		MaxDataFrameReceivedServerToClient: shmMaxDataFrameRecvS2C.Load(),
+		WindowUpdatesSent:                  shmWindowUpdatesSent.Load(),
+		WindowGrownBytes:                   shmStreamWindowGrown.Load(),
+		PreCreditBytes:                     shmStreamPreCreditEmitted.Load(),
+		PingsReceived:                      shmPingsReceived.Load(),
+		BDPPingsSent:                       shmBDPPingsSent.Load(),
+		BDPUpdatesApplied:                  shmBDPUpdatesApplied.Load(),
+		RefusedStreamsSent:                 shmRefusedStreamsSent.Load(),
+		RefusedStreamsReceived:             shmRefusedStreamsReceived.Load(),
+		DeclaredMaxStreamsSeen:             shmDeclaredMaxStreamsSeen.Load(),
+	}
+}

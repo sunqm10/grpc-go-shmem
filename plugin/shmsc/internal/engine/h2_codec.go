@@ -1087,6 +1087,7 @@ func readFrameH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolder) (
 			return FrameHeader{}, nil, err
 		}
 		commitHdr.Commit(h2FrameHeaderSize)
+		observeFrameReceived(rx, h2fh)
 		if o := testFrameObserver.Load(); o != nil && o.frameReceived != nil {
 			o.frameReceived(rx, h2fh)
 		}
@@ -1453,6 +1454,7 @@ func readFrameViewH2(ctx context.Context, rx *ShmRing, holder *hpackDecoderHolde
 			return FrameHeader{}, nil, err
 		}
 		commitHdr.Commit(h2FrameHeaderSize)
+		observeFrameReceived(rx, h2fh)
 		if o := testFrameObserver.Load(); o != nil && o.frameReceived != nil {
 			o.frameReceived(rx, h2fh)
 		}
@@ -2112,6 +2114,7 @@ func writeFrameH2(ctx context.Context, tx *ShmRing, fh FrameHeader, payload []by
 	}
 
 	if fh.Type == FrameTypeWindowUpdate && len(h2payload) == 4 {
+		shmWindowUpdatesSent.Add(1)
 		if o := testFrameObserver.Load(); o != nil && o.windowUpdateSent != nil {
 			o.windowUpdateSent(tx, fh.StreamID, binary.BigEndian.Uint32(h2payload))
 		}

@@ -2008,6 +2008,16 @@ func (w *shmFrameWriter) tryInlineWrite(
 		atomic.AddUint64(&shmInlineWriteBailQueued, 1)
 		return false, nil
 	}
+	// An empty channel is not enough: the writer goroutine may already have
+	// taken this stream's earlier async proto message off the channel and be
+	// waiting for inlineMu to write it. Writing this message inline now would
+	// put it on the ring ahead of that one. writeProto's own inline paths
+	// check the same counter.
+	if streamPtr.protoInFlight.Load() > 0 {
+		w.inlineMu.Unlock()
+		atomic.AddUint64(&shmInlineWriteBailQueued, 1)
+		return false, nil
+	}
 	if w.connQuota == nil {
 		// setConnQuotaPtr has not been called yet (transport in the
 		// middle of construction). Fall back to channel path which

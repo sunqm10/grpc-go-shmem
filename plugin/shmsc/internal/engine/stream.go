@@ -181,6 +181,23 @@ func (s *streamBase) drainRecvBuffer() {
 	s.buf.drainAndFree()
 }
 
+// abandonRecv retires the stream's receive side when nobody will read it any
+// more: the application cancelled the call, the client cancelled the stream,
+// or the handler returned. Queued messages may be zero-copy views of the
+// ring, which pin the ring's read index until they are freed, so they must
+// be freed here; otherwise roughly one ring of later traffic parks the
+// producer for good (gRFC G3: a receiver must release ring space it would
+// otherwise hold). The terminal error goes in first, so that any message the
+// reader goroutine still delivers afterwards is freed by put instead of
+// being queued again.
+func (s *streamBase) abandonRecv(err error) {
+	if s == nil {
+		return
+	}
+	s.write(recvMsg{err: err})
+	s.buf.drainAndFree()
+}
+
 // ReadMessageHeader reads data into the provided header slice from the stream.
 // It first returns any error from a previous read. If an io.EOF is encountered
 // after partial data, it is converted to io.ErrUnexpectedEOF.

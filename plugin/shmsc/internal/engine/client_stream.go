@@ -90,6 +90,13 @@ func (s *shmClientStream) Close(err error) {
 		rstCode = http2.ErrCodeCancel
 	}
 	s.ct.closeStream(s, err, rst, rstCode, status.Convert(err), nil, false)
+	if err != nil {
+		// The application gave up on the call and will not read again.
+		// This also covers a stream the server had already completed
+		// (closeStream returned early on "already done") with messages
+		// still queued.
+		s.abandonRecv(err)
+	}
 }
 
 // Write writes the hdr and data bytes to the output stream.
