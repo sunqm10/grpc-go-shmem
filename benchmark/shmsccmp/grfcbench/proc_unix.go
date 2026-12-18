@@ -21,7 +21,10 @@
 package main
 
 import (
+	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -55,4 +58,24 @@ func selfPeakRSS() (uint64, error) {
 		return uint64(ru.Maxrss), nil
 	}
 	return uint64(ru.Maxrss) * 1024, nil
+}
+
+// selfThreads returns the process's current OS thread count (Linux; -1
+// elsewhere).
+func selfThreads() int {
+	if runtime.GOOS != "linux" {
+		return -1
+	}
+	b, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return -1
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "Threads:"); ok {
+			if n, err := strconv.Atoi(strings.TrimSpace(rest)); err == nil {
+				return n
+			}
+		}
+	}
+	return -1
 }

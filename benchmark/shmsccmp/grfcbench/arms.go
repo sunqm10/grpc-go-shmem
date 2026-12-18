@@ -48,8 +48,9 @@ const (
 // Concurrency models (gRFC G3 contract).
 const (
 	// modelMultiplexed: one client, one connection, N concurrent calls; SHM
-	// single-stream mode off. Above the per-connection stream limit the
-	// excess calls queue for a stream slot.
+	// single-stream mode off. Above the per-connection stream limit (100 in
+	// the equal arm, none by default in Go) the excess calls queue for a
+	// stream slot.
 	modelMultiplexed = "multiplexed"
 	// modelClients: N clients in one client process, each with its own
 	// ClientConn and connection and one call in flight; SHM single-stream
@@ -63,7 +64,8 @@ const (
 	armDefault = "default"
 	// armEqual: SHM at its SHM/H2-1 profile values (it has no other
 	// configuration); UDS's grpc-go options set to the same values where
-	// grpc-go can express them.
+	// grpc-go can express them; both transports limited to
+	// equalStreamsPerConn streams per connection.
 	armEqual = "equal"
 )
 
@@ -74,11 +76,16 @@ const (
 	profileMaxFrame     = 1<<24 - 1
 	profileHPACKTable   = 4096
 	// contractStreamsPerConn: the shared contract skips multiplexed streaming
-	// above this concurrency because the .NET SHM transport and Kestrel limit a
-	// connection to 100 streams. Go's SHM declares no limit (segment
-	// MaxStreams none) and grpc-go's server none by default; the skip is kept
-	// so the two languages measure the same cells.
+	// above this concurrency because a streaming call holds its stream for the
+	// whole run and the equal arm (and .NET's SHM transport and Kestrel by
+	// default) limit a connection to 100 streams.
 	contractStreamsPerConn = 100
+	// equalStreamsPerConn is the per-connection stream limit of the equal arm,
+	// on both transports (decision D2): SHM declares it in every data segment
+	// (shmsc.ListenOptions.MaxStreams) and the server enforces it; UDS
+	// advertises it with SETTINGS_MAX_CONCURRENT_STREAMS. The default arm keeps
+	// library defaults: grpc-go and Go's SHM declare no limit.
+	equalStreamsPerConn = 100
 )
 
 // maxMessageBytes is the gRPC message size limit on both sides, both
@@ -153,16 +160,18 @@ func validateCell(c cellConfig) error {
 }
 
 // serverOptions returns the grpc server options for a transport and arm.
-// Equal-arm alignment applies to UDS only: SHM has no per-connection
-// configuration under the profile, and the SHM transports would adopt these
-// options (they honour InitialWindowSize/InitialConnWindowSize and
-// MaxConcurrentStreams), moving SHM off its profile. No stream limit is set
-// on UDS: Go's SHM declares none (data segment MaxStreams), so neither does
-// the aligned UDS (grpc-go's server default).
+// The window options align UDS with the SHM/H2-1 profile and are set on UDS
+// only: the SHM transports do not apply them (the profile fixes the windows
+// on both peers). The equal arm's stream limit applies to both transports;
+// for SHM the listener also declares it in the data segment (see listen),
+// because the server option alone cannot reach SHM clients.
 func serverOptions(transportName, arm string) []grpc.ServerOption {
 	opts := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(maxMessageBytes),
 		grpc.MaxSendMsgSize(maxMessageBytes),
+	}
+	if arm == armEqual {
+		opts = append(opts, grpc.MaxConcurrentStreams(equalStreamsPerConn))
 	}
 	if transportName == transportUDS && arm == armEqual {
 		opts = append(opts,
@@ -171,6 +180,16 @@ func serverOptions(transportName, arm string) []grpc.ServerOption {
 		)
 	}
 	return opts
+}
+
+// shmListenerMaxStreams is the per-connection stream limit an SHM listener
+// declares for a cell: equalStreamsPerConn in the equal arm, none (0) in the
+// default arm.
+func shmListenerMaxStreams(arm string) uint32 {
+	if arm == armEqual {
+		return equalStreamsPerConn
+	}
+	return 0
 }
 
 // commonDialOptions are the per-arm client options shared by every
@@ -200,9 +219,11 @@ func listen(c cellConfig) (net.Listener, string, func(), error) {
 		cleanup := func() { removeSegment(c.Name) }
 		switch c.Impl {
 		case implPlugin:
-			lis, err := pluginListen(c.Name, ring)
+			lis, err := pluginListen(c.Name, ring, shmListenerMaxStreams(c.Arm))
 			return lis, c.Name, cleanup, err
 		case implMono:
+			// The in-tree listener cannot declare a stream limit; the mono
+			// reference runs concurrency 1 and 10 only, below it.
 			cfg := shm.DefaultListenerConfig()
 			if ring != 0 {
 				cfg.RingSize = ring

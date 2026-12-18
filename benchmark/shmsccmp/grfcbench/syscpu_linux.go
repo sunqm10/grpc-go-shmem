@@ -28,9 +28,9 @@ import (
 	"strings"
 )
 
-const systemCPUMethod = "/proc/stat aggregate cpu line, busy percent of all logical CPUs over the measurement window (idle+iowait counted idle)"
+const systemCPUMethod = "/proc/stat aggregate cpu line over the measurement window: system_cpu_percent is busy time excluding steal as a percent of all logical CPUs' time ((total-idle-iowait-steal)/total); steal_pct is steal/total, reported separately (a VM's hypervisor steal is not this machine's work)"
 
-type sysCPUSample struct{ idle, total uint64 }
+type sysCPUSample struct{ idle, steal, total uint64 }
 
 // sampleSystemCPU reads the aggregate "cpu" line of /proc/stat.
 func sampleSystemCPU() (sysCPUSample, error) {
@@ -57,8 +57,11 @@ func sampleSystemCPU() (sysCPUSample, error) {
 				break
 			}
 			s.total += n
-			if i == 3 || i == 4 { // idle, iowait
+			switch i {
+			case 3, 4: // idle, iowait
 				s.idle += n
+			case 7: // steal
+				s.steal += n
 			}
 		}
 		return s, nil
@@ -66,10 +69,16 @@ func sampleSystemCPU() (sysCPUSample, error) {
 	return sysCPUSample{}, fmt.Errorf("no aggregate cpu line in /proc/stat")
 }
 
-func busyPercent(a, b sysCPUSample) float64 {
+// cpuShares returns, between two samples, the busy share excluding steal
+// and the steal share, both in percent of all logical CPUs' time.
+func cpuShares(a, b sysCPUSample) (busy float64, steal *float64) {
 	total := float64(b.total - a.total)
 	if total <= 0 {
-		return 0
+		z := 0.0
+		return 0, &z
 	}
-	return 100 * (1 - float64(b.idle-a.idle)/total)
+	st := float64(b.steal - a.steal)
+	busy = 100 * (total - float64(b.idle-a.idle) - st) / total
+	sp := 100 * st / total
+	return busy, &sp
 }

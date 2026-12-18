@@ -34,11 +34,14 @@ import (
 //
 //	server -> parent : READY <addr> <settings-json>
 //	parent -> server : STAT
-//	server -> parent : STAT <cpu-seconds> <peak-rss-bytes> <eventfd-wakes> <eventfd-waits>
+//	server -> parent : STAT <cpu-seconds> <peak-rss-bytes> <eventfd-wakes> <eventfd-waits> <peak-threads> <runtime-counters-json>
 //	parent -> server : QUIT
 //
 // settings-json is the SHM transport's own report of the parameters in
-// effect in this process (empty object for UDS).
+// effect in this process (empty object for UDS). peak-threads is the most OS
+// threads the process had since READY (-1 where unsupported);
+// runtime-counters-json is shmsc.CurrentRuntimeCounters (what the server's
+// SHM transport did on the wire; all zero for UDS).
 func runServer(c cellConfig) error {
 	p, err := presetByName(c.Preset)
 	if err != nil {
@@ -66,6 +69,7 @@ func runServer(c cellConfig) error {
 	if c.Transport == transportSHM {
 		settings, _ = json.Marshal(shmSettings())
 	}
+	threads := startThreadSampler()
 	out := bufio.NewWriter(os.Stdout)
 	fmt.Fprintf(out, "READY %s %s\n", addr, settings)
 	out.Flush()
@@ -77,7 +81,8 @@ func runServer(c cellConfig) error {
 			u, s, _ := selfCPU()
 			rss, _ := selfPeakRSS()
 			wake, wait := shmWakeSyscalls()
-			fmt.Fprintf(out, "STAT %f %d %d %d\n", (u + s).Seconds(), rss, wake, wait)
+			counters, _ := json.Marshal(shmRuntimeCounters())
+			fmt.Fprintf(out, "STAT %f %d %d %d %d %s\n", (u + s).Seconds(), rss, wake, wait, threads.current(), counters)
 			out.Flush()
 		case "QUIT":
 			return nil

@@ -72,6 +72,8 @@ func main() {
 		cells     = flag.String("cells", "", "comma-separated cells, e.g. unary/1024B/c1/clients (remeasure)")
 		reason    = flag.String("reason", "", "why the cells are re-measured (remeasure)")
 		field     = flag.String("field", "", "preset field: env | concurrency | payloads | os | in_profile (preset)")
+		maxWait   = flag.Float64("baseline-max-wait", 600, "block: longest wait in seconds for a quiet host before measuring anyway (flagged)")
+		anchorDur = flag.Float64("anchor-duration", defaultAnchorDurationS, "block: the anchor cell's measured seconds; 0 skips it")
 	)
 	flag.Parse()
 
@@ -106,7 +108,7 @@ func main() {
 		}
 		err := runBlock(ctx, blockOpts{Suite: *suite, Arm: *arm, Model: *model, Workload: *workload, Payload: *payload,
 			Concurrency: levels, Reps: *reps, WarmupS: *warmup, DurationS: *duration, Preset: *profile, Impl: *impl,
-			Out: *out, HostNote: *hostNote, Official: *official})
+			Out: *out, HostNote: *hostNote, Official: *official, BaselineMaxWaitS: *maxWait, AnchorDurationS: *anchorDur})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "block: %v\n", err)
 			if strings.HasPrefix(err.Error(), "STOP") {

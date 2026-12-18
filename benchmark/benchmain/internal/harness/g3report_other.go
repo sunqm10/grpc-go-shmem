@@ -23,6 +23,8 @@ package harness
 import "time"
 
 // The G3 CPU report is implemented for Windows and Linux only.
-func systemCPUTimes() (idle, total uint64) { return 0, 0 }
+func systemCPUTimes() cpuTimes { return cpuTimes{} }
+
+func processThreads() int { return -1 }
 
 func processCPUTime() time.Duration { return 0 }

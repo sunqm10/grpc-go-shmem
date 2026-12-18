@@ -8,14 +8,14 @@
   "spin": {
     "env": { "SHM_SPIN_ITERS": "2000" },
     "in_shm_h2_profile": true,
-    "description": "For comparison only: the ring's adaptive pre-wait spin, bounded at 2000 iterations (the upper end of the 'light spin' setting documented in shm_spin_config.go). The default is no spin. Wire parameters are unchanged.",
+    "description": "For comparison only, language-specific (do not merge with the .NET spin preset): the ring's adaptive pre-wait spin before any wait primitive (eventfd on Linux, named events on Windows), PAUSE iterations starting at and capped at 2000 and decaying toward 0 on misses (shm_spin_config.go). The default is no spin. Wire parameters are unchanged.",
     "concurrency": [1, 10, 100],
     "payloads": [1, 1024, 16384, 65536]
   },
   "frame16k": {
     "env": { "SHM_MAX_FRAME_SIZE": "16384" },
     "in_shm_h2_profile": false,
-    "description": "SHM DATA frames capped at 16 KiB, the HTTP/2 default SETTINGS_MAX_FRAME_SIZE and the only frame size grpc-go uses over UDS. OUTSIDE the SHM/H2-1 profile, which fixes the maximum frame payload at 2^24-1: a what-if answering whether SHM's larger frames explain the difference, not a deployable configuration.",
+    "description": "SHM DATA frames capped at 16 KiB, the HTTP/2 default SETTINGS_MAX_FRAME_SIZE and the only frame size grpc-go uses over UDS. OUTSIDE the SHM/H2-1 profile, which fixes the maximum frame payload at 2^24-1: a what-if answering whether SHM's larger frames explain the difference, not a deployable configuration. Not a pure frame-size knob: a message larger than the cap (every payload in this preset, since the 5-byte prefix pushes 16 KiB over) also skips the zero-copy write path and is copied into the ring. Language-specific side effects differ from .NET's frame16k.",
     "concurrency": [1, 10],
     "payloads": [16384, 65536, 262144, 1048576, 4194304]
   }

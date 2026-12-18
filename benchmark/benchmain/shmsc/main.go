@@ -22,10 +22,19 @@
 // is benchmain's; only the transport is added.
 //
 // Connection model. benchmain opens -connections ClientConns with
-// -maxConcurrentCalls calls each. With exactly one call per connection (the
-// "clients" model) each shmsc connection is opened in single-stream mode,
-// its valid use; otherwise connections are multiplexed. A single-stream
-// connection carrying more than one call is never configured.
+// -maxConcurrentCalls calls each. -shmscSingleStream opens every shmsc
+// connection in single-stream mode (the gRFC G3 "clients" model, one call
+// per connection); it is refused with more than one call per connection,
+// which is not a valid use of the mode. Without it connections are
+// multiplexed, even at one call per connection.
+//
+// Stream limit. benchmain's -maxConcurrentStreams sets the server option,
+// which an SHM client cannot learn; the listener also declares it in every
+// connection's data segment (shmsc.ListenOptions.MaxStreams) so clients queue
+// above it instead of being refused.
+//
+// With -g3report, a G3SHM line with the plugin's runtime counters
+// (shmsc.CurrentRuntimeCounters, JSON) is printed when the run ends.
 //
 // Ring size. Each connection's data segment holds two rings. The default
 // (64 MiB per ring) is used up to 99 connections; from 100 connections the
@@ -34,11 +43,14 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"google.golang.org/grpc"
@@ -49,7 +61,20 @@ import (
 	"google.golang.org/grpc/resolver/manual"
 )
 
-var ringBytes = flag.Uint64("shmscRingBytes", 0, "If > 0, the shmsc ring size per direction; default 64 MiB below 100 connections, 1 MiB from 100")
+var (
+	ringBytes    = flag.Uint64("shmscRingBytes", 0, "If > 0, the shmsc ring size per direction; default 64 MiB below 100 connections, 1 MiB from 100")
+	singleStream = flag.Bool("shmscSingleStream", false, "Open every shmsc connection in single-stream mode (one call per connection; refused with -maxConcurrentCalls > 1)")
+)
+
+// intFlag returns the value of an integer flag registered by the harness.
+func intFlag(name string) int {
+	f := flag.Lookup(name)
+	if f == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(f.Value.String())
+	return n
+}
 
 func ringFor(bf stats.Features) uint64 {
 	if *ringBytes > 0 {
@@ -65,7 +90,11 @@ func main() {
 	harness.RegisterTransport(shmsc.Name, harness.Transport{
 		Listen: func(bf stats.Features) (net.Listener, func(), error) {
 			name := fmt.Sprintf("benchmain_shmsc_%d", time.Now().UnixNano())
-			lis, err := shmsc.ListenWithOptions(name, shmsc.ListenOptions{RingSize: ringFor(bf)})
+			opts := shmsc.ListenOptions{RingSize: ringFor(bf)}
+			if n := intFlag("maxConcurrentStreams"); n > 0 {
+				opts.MaxStreams = uint32(n)
+			}
+			lis, err := shmsc.ListenWithOptions(name, opts)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -75,7 +104,10 @@ func main() {
 		Dial: func(bf stats.Features, lis net.Listener, cn int) (string, []grpc.DialOption, error) {
 			name := lis.(*namedListener).name
 			addr := resolver.Address{Addr: name, TransportType: shmsc.Name}
-			if bf.MaxConcurrentCalls == 1 {
+			if *singleStream {
+				if bf.MaxConcurrentCalls > 1 {
+					return "", nil, fmt.Errorf("-shmscSingleStream with %d calls per connection: single-stream mode carries one call", bf.MaxConcurrentCalls)
+				}
 				addr = shmsc.WithSingleStream(addr)
 			}
 			// One manual resolver per ClientConn: a manual resolver serves
@@ -87,6 +119,13 @@ func main() {
 		},
 	})
 	harness.Main()
+	if f := flag.Lookup("g3report"); f != nil && f.Value.String() == "true" {
+		b, err := json.Marshal(shmsc.CurrentRuntimeCounters())
+		if err != nil {
+			log.Fatalf("encoding runtime counters: %v", err)
+		}
+		fmt.Printf("G3SHM %s\n", b)
+	}
 }
 
 // namedListener carries the segment name from Listen to Dial.

@@ -28,8 +28,10 @@ import (
 // The plugin's only import site. plugin/shmsc has its own module and is
 // reachable from this nested benchmark module, not from the root module.
 
-func pluginListen(name string, ring uint64) (net.Listener, error) {
-	return shmsc.ListenWithOptions(name, shmsc.ListenOptions{RingSize: ring})
+// pluginListen creates the plugin listener; maxStreams > 0 declares a
+// per-connection stream limit in every data segment.
+func pluginListen(name string, ring uint64, maxStreams uint32) (net.Listener, error) {
+	return shmsc.ListenWithOptions(name, shmsc.ListenOptions{RingSize: ring, MaxStreams: maxStreams})
 }
 
 func pluginName() string { return shmsc.Name }
@@ -41,3 +43,6 @@ func pluginSingleStream(a resolver.Address) resolver.Address { return shmsc.With
 func shmSettings() shmsc.Settings { return shmsc.CurrentSettings() }
 
 func shmWakeSyscalls() (wake, wait uint64) { return shmsc.WakeSyscalls() }
+
+// shmRuntimeCounters is what this process's SHM transports did on the wire.
+func shmRuntimeCounters() shmsc.RuntimeCounters { return shmsc.CurrentRuntimeCounters() }

@@ -43,6 +43,14 @@ import (
 // A ratio outside the tolerance means one side ran while the machine was
 // disturbed; re-measure that stretch (-role=remeasure, then rerun its
 // blocks in both arms).
+//
+//  4. Runtime evidence, every cell of both files (counted): what the
+//     transports did on the wire matches the configuration claimed. SHM: no
+//     window growth, no BDP PING or update, no refused stream, no pre-credit
+//     where a message fits one DATA frame; both transports: the largest DATA
+//     frame each direction carried is one whole message (payload + 5-byte
+//     prefix + the request/response proto's own few bytes), or the frame cap
+//     when a message is larger; Linux SHM observed the eventfd wake.
 
 type ckKey struct {
 	workload, transport string
@@ -55,13 +63,18 @@ func (k ckKey) String() string {
 }
 
 func loadIndex(path string) (map[ckKey]run, string, error) {
+	idx, name, _, err := loadIndexDoc(path)
+	return idx, name, err
+}
+
+func loadIndexDoc(path string) (map[ckKey]run, string, document, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, "", err
+		return nil, "", document{}, err
 	}
 	var doc document
 	if err := json.Unmarshal(b, &doc); err != nil {
-		return nil, "", err
+		return nil, "", document{}, err
 	}
 	idx := map[ckKey]run{}
 	for _, r := range doc.Runs {
@@ -71,7 +84,126 @@ func loadIndex(path string) (map[ckKey]run, string, error) {
 	if name == "" {
 		name = "default"
 	}
-	return idx, name, nil
+	return idx, name, doc, nil
+}
+
+// lpmOverhead bounds the bytes a SimpleRequest/SimpleResponse adds to its
+// payload body on the wire (field tags and lengths) plus the 5-byte
+// length prefix.
+const lpmOverhead = 64
+
+func num(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case int:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	case uint32:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+// runtimeViolations checks one cell's runtime evidence (rule 4).
+func runtimeViolations(r run, osName string) []string {
+	var out []string
+	h2 := r.HTTP2
+	if h2 == nil {
+		return []string{"no http2 block"}
+	}
+	frameCap := 0.0
+	for _, d := range []string{"client_to_server", "server_to_client"} {
+		m, _ := h2[d].(map[string]any)
+		if m == nil {
+			continue
+		}
+		mf, _ := num(m["max_frame"])
+		frameCap = mf
+		largest, ok := num(m["largest_data_frame_sent"])
+		if !ok {
+			// benchmain cannot read UDS back (configured values only);
+			// grfcbench reads the same configuration from the wire.
+			if r.Transport == transportSHM {
+				out = append(out, d+": no largest_data_frame_sent")
+			}
+			continue
+		}
+		msgMin := float64(r.PayloadBytes) + 5
+		if msgMin+lpmOverhead <= mf {
+			if largest < msgMin || largest > msgMin+lpmOverhead {
+				out = append(out, fmt.Sprintf("%s: largest DATA frame %.0f B, want one whole message (%.0f..%.0f B)", d, largest, msgMin, msgMin+lpmOverhead))
+			}
+		} else if largest != mf {
+			out = append(out, fmt.Sprintf("%s: largest DATA frame %.0f B, want the frame cap %.0f B", d, largest, mf))
+		}
+		if r.Transport != transportSHM {
+			continue
+		}
+		for _, k := range []string{"window_grown_bytes", "bdp_pings_sent", "bdp_updates_applied"} {
+			if v, ok := num(m[k]); ok && v != 0 {
+				out = append(out, fmt.Sprintf("%s: %s = %.0f, want 0", d, k, v))
+			}
+		}
+		if v, ok := num(m["precredit_bytes"]); ok && v != 0 && float64(r.PayloadBytes)+5+lpmOverhead <= mf {
+			out = append(out, fmt.Sprintf("%s: precredit_bytes = %.0f for a message that fits one frame, want 0", d, v))
+		}
+	}
+	if r.Transport == transportSHM {
+		if rc, ok := h2["runtime_counters"].(map[string]any); ok {
+			for _, k := range []string{"window_grown_bytes", "bdp_pings_sent", "bdp_updates_applied"} {
+				if v, ok := num(rc[k]); ok && v != 0 {
+					out = append(out, fmt.Sprintf("%s = %.0f, want 0", k, v))
+				}
+			}
+			if v, ok := num(rc["precredit_bytes"]); ok && v != 0 && float64(r.PayloadBytes)+5+lpmOverhead <= frameCap {
+				out = append(out, fmt.Sprintf("precredit_bytes = %.0f for a message that fits one frame, want 0", v))
+			}
+		}
+		if r.RefusedStreamsSent != nil && *r.RefusedStreamsSent != 0 {
+			out = append(out, fmt.Sprintf("refused_streams_sent = %d, want 0", *r.RefusedStreamsSent))
+		}
+		if r.RefusedStreamsReceived != nil && *r.RefusedStreamsReceived != 0 {
+			out = append(out, fmt.Sprintf("refused_streams_received = %d, want 0", *r.RefusedStreamsReceived))
+		}
+		if osName == "linux" {
+			if obs, _ := r.Wake["observed"].(string); obs != "eventfd" {
+				out = append(out, fmt.Sprintf("wake observed %q, want eventfd", obs))
+			}
+		}
+	}
+	return out
+}
+
+// checkRuntime applies rule 4 to every cell of a file and prints the
+// violations and a summary of host-flagged cells.
+func checkRuntime(label, path string) (int, error) {
+	idx, _, doc, err := loadIndexDoc(path)
+	if err != nil {
+		return 0, err
+	}
+	var keys []ckKey
+	for k := range idx {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+	fmt.Printf("\n4. Runtime evidence (%s arm)\n", label)
+	bad, hostFlagged := 0, 0
+	for _, k := range keys {
+		r := idx[k]
+		if len(r.HostFlags) > 0 {
+			hostFlagged++
+		}
+		if v := runtimeViolations(r, doc.OS); len(v) > 0 {
+			bad++
+			for _, x := range v {
+				fmt.Printf("%-44s %s\n", k, x)
+			}
+		}
+	}
+	fmt.Printf("  %d cell(s) checked, %d with violations; %d cell(s) with host flags (informational)\n", len(keys), bad, hostFlagged)
+	return bad, nil
 }
 
 func compare(labelA string, a map[ckKey]run, labelB string, b map[ckKey]run, keys []ckKey, tol float64, title string) int {
@@ -165,6 +297,13 @@ func runCheck(defaultPath, equalPath string, tol float64) (int, error) {
 		flagged += compare("mux us", mux, "clients us", cli, keys, tol,
 			fmt.Sprintf("3. UDS concurrency 1, multiplexed vs clients (%s arm)", arm.name))
 	}
-	fmt.Printf("\n%d pair(s) flagged\n", flagged)
+	for _, f := range []struct{ label, path string }{{armDefault, defaultPath}, {armEqual, equalPath}} {
+		n, err := checkRuntime(f.label, f.path)
+		if err != nil {
+			return 0, err
+		}
+		flagged += n
+	}
+	fmt.Printf("\n%d pair(s) or cell(s) flagged\n", flagged)
 	return flagged, nil
 }

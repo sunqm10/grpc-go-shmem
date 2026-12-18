@@ -78,6 +78,25 @@ if env | grep -q '^SHM_'; then
   echo "refusing to measure with SHM_* variables set (use --shm-profile)" >&2; env | grep '^SHM_' >&2; exit 2
 fi
 
+# Linux system limits the matrix needs (asserted, never changed here): c1000
+# opens about 1000 SHM data segments of ~2 MiB plus threads and fds per
+# connection on both sides; a full /dev/shm makes the transport fall back to
+# a disk-backed temp dir silently.
+if [ "$OS_LABEL" = linux ]; then
+  limits_ok=1
+  need() { if [ "$2" -lt "$3" ]; then echo "STOP: $1 is $2, need >= $3" >&2; limits_ok=0; fi; }
+  need "free space in /dev/shm (MiB)" "$(df -Pm /dev/shm | awk 'NR==2{print $4}')" 8192
+  need "ulimit -Hn" "$(ulimit -Hn | sed 's/unlimited/1048576/')" 65536
+  need kernel.pid_max "$(cat /proc/sys/kernel/pid_max)" 100000
+  need vm.max_map_count "$(cat /proc/sys/vm/max_map_count)" 262144
+  need net.core.somaxconn "$(cat /proc/sys/net/core/somaxconn)" 1024
+  if ls /dev/shm /tmp 2>/dev/null | grep -q '^grpc_shm_'; then
+    echo "STOP: leftover grpc_shm_* files in /dev/shm or /tmp; remove them first" >&2; limits_ok=0
+  fi
+  [ $limits_ok = 1 ] || exit 2
+  ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
+fi
+
 EXE=""; [ "$OS_LABEL" = windows ] && EXE=.exe
 BIN=$HERE/out/bin
 mkdir -p "$BIN"
@@ -116,13 +135,16 @@ echo "SHM profile $PROFILE: ${PRESET_ENV:-no SHM_* variables}"
 PAYLOADS=$("$GB" -role=preset -shm-profile="$PROFILE" -field=payloads); PAYLOADS=${PAYLOADS:-1 1024 16384 65536 262144 1048576 4194304}
 CONCURRENCY=$("$GB" -role=preset -shm-profile="$PROFILE" -field=concurrency); CONCURRENCY=${CONCURRENCY:-1 10 100 1000}
 WARMUP=5; DURATION=30; REPS=3
+# Host check at the start of every block (grfcbench -anchor-duration,
+# -baseline-max-wait): an idle baseline, then the anchor cell.
+ANCHOR=10; MAXWAIT=600
 OUT=$HERE/out/g3/$OS_LABEL
 if [ "$IMPL" = mono ]; then
   [ "$PROFILE" = default ] || { echo "--impl mono runs the default preset only" >&2; exit 2; }
   SUITES=grfcbench; PAYLOADS="1 1024 65536 1048576"; CONCURRENCY="1 10"
 fi
 if [ "$SMOKE" = 1 ]; then
-  PAYLOADS=${PAYLOADS%% *}; CONCURRENCY="1 10"; WARMUP=1; DURATION=2; REPS=1
+  PAYLOADS=${PAYLOADS%% *}; CONCURRENCY="1 10"; WARMUP=1; DURATION=2; REPS=1; ANCHOR=2; MAXWAIT=30
   OUT=$HERE/out/g3-smoke/$OS_LABEL
 fi
 [ "$PROFILE" = default ] || OUT=$OUT/profile-$PROFILE
@@ -167,6 +189,7 @@ run_block() {  # suite arm model workload payload concurrency-csv
   "$GB" -role=block -suite="$suite" -arm="$arm" -model="$model" -workload="$workload" -payload="$payload" \
     -concurrency-list="$conc" -reps=$REPS -warmup=$WARMUP -duration=$DURATION -shm-profile="$PROFILE" \
     -impl="$IMPL" -official="$(native "$BM")" -host-note="$HOST_NOTE" -out="$(native "$dir/results.json")" \
+    -anchor-duration=$ANCHOR -baseline-max-wait=$MAXWAIT \
     < /dev/null >> "$dir/run.log" 2>&1 \
     || { rc=$?; echo "  $suite $arm block exited $rc"; [ $rc = 4 ] && exit 4; true; }
 }

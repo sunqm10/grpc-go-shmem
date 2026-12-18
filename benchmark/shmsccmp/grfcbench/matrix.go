@@ -24,6 +24,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -65,6 +66,83 @@ type blockOpts struct {
 	Out         string // results.json path; the log is Out + "l" (results.jsonl)
 	HostNote    string
 	Official    string // benchmain binary (official suite)
+
+	// Host check at the start of every block (round 4).
+	BaselineMaxWaitS float64 // longest wait for a quiet host before measuring anyway (flagged)
+	AnchorDurationS  float64 // the anchor cell's measured seconds; 0 skips the anchor
+}
+
+// Host-quiescence thresholds (shared with .NET; recorded in every file).
+const (
+	baselineWindowS        = 3.0  // idle baseline sample, no benchmark process running
+	baselineQuietCores     = 0.5  // a baseline above this many busy cores is not quiet
+	baselineQuietStealPct  = 2.0  // ... nor one with more steal than this
+	baselineRetryS         = 30.0 // pause between baseline attempts
+	otherBusyCoresFlag     = 0.5  // rep flag "other_load" above this
+	anchorDriftFlagPct     = 10.0 // block flag "anchor_drift" above this |drift|
+	repStealFlagPct        = 2.0  // rep flag "steal" above this
+	anchorWarmupS          = 2.0
+	defaultAnchorDurationS = 10.0
+)
+
+// baselineSample is one block's idle baseline.
+type baselineSample struct {
+	BusyCores float64  `json:"busy_cores"`
+	StealPct  *float64 `json:"steal_pct"`
+	WindowS   float64  `json:"window_s"`
+	WaitedS   float64  `json:"waited_s"`
+	TimedOut  bool     `json:"timed_out"`
+}
+
+// hostBaseline samples machine-wide CPU for baselineWindowS with no
+// benchmark process running. While the host is not quiet it waits and
+// retries, for at most maxWaitS; then it returns the last sample marked
+// timed out, and the block is measured anyway (its reps are flagged).
+func hostBaseline(ctx context.Context, maxWaitS float64) baselineSample {
+	var waited float64
+	for {
+		s0, _ := sampleSystemCPU()
+		select {
+		case <-ctx.Done():
+			return baselineSample{WindowS: baselineWindowS, WaitedS: waited, TimedOut: true}
+		case <-time.After(time.Duration(baselineWindowS * float64(time.Second))):
+		}
+		s1, _ := sampleSystemCPU()
+		busy, steal := cpuShares(s0, s1)
+		b := baselineSample{BusyCores: busy / 100 * float64(runtime.NumCPU()), StealPct: steal, WindowS: baselineWindowS, WaitedS: waited}
+		quiet := b.BusyCores <= baselineQuietCores && (steal == nil || *steal <= baselineQuietStealPct)
+		if quiet {
+			return b
+		}
+		if waited >= maxWaitS {
+			b.TimedOut = true
+			return b
+		}
+		fmt.Fprintf(os.Stderr, "%s  host not quiet (%.2f busy cores, steal %v%%); waiting\n", utcNow(), b.BusyCores, fmtPtr(steal))
+		select {
+		case <-ctx.Done():
+			b.TimedOut = true
+			return b
+		case <-time.After(time.Duration(baselineRetryS * float64(time.Second))):
+		}
+		waited += baselineRetryS + baselineWindowS
+	}
+}
+
+func fmtPtr(p *float64) string {
+	if p == nil {
+		return "n/a"
+	}
+	return fmt.Sprintf("%.2f", *p)
+}
+
+// anchorCell is the cell measured at the start of every block to detect
+// drift between blocks and presets: equal arm (pinned UDS windows, no BDP
+// bimodality), UDS, unary, 1 B, concurrency 1, multiplexed.
+func anchorCell(o blockOpts) cellConfig {
+	return cellConfig{Transport: transportUDS, Arm: armEqual, Model: modelMultiplexed, Workload: "unary",
+		Payload: 1, Concurrency: 1, WarmupS: anchorWarmupS, DurationS: o.AnchorDurationS, Preset: o.Preset,
+		Name: fmt.Sprintf("grfc_anchor_%d", time.Now().UnixNano())}
 }
 
 // logLine is one line of the JSONL log. Kind "rep" is a measured
@@ -93,6 +171,9 @@ type logLine struct {
 	Toolchain string      `json:"toolchain,omitempty"`
 	Commit    string      `json:"commit,omitempty"`
 	Preset    string      `json:"shm_profile,omitempty"`
+	// Kind "baseline": the block's idle baseline; kind "anchor": the block's
+	// anchor cell (in Result).
+	Baseline *baselineSample `json:"baseline,omitempty"`
 }
 
 // cellKey names a cell like the .NET files: transport/workload/sizeB/cN/model.
@@ -208,6 +289,20 @@ func runBlock(ctx context.Context, o blockOpts) error {
 		Workload: o.Workload, Payload: o.Payload, Toolchain: runtime.Version(), Commit: gitCommit(), Preset: o.Preset, Impl: o.Impl}); err != nil {
 		return err
 	}
+	// Host check: idle baseline (bounded wait), then the anchor cell.
+	bl := hostBaseline(ctx, o.BaselineMaxWaitS)
+	if err := appendLog(logPath, logLine{Kind: "baseline", At: utcNow(), Block: blockNo, Baseline: &bl}); err != nil {
+		return err
+	}
+	if o.AnchorDurationS > 0 {
+		ac := anchorCell(o)
+		ares := runCellProcess(ctx, ac)
+		os.Remove(udsPath(ac.Name))
+		if err := appendLog(logPath, logLine{Kind: "anchor", At: utcNow(), Block: blockNo, Key: cellKey(ac.Transport, ac.Workload, ac.Payload, ac.Concurrency, ac.Model),
+			Arm: ac.Arm, WarmupS: ac.WarmupS, DurationS: ac.DurationS, Result: &ares}); err != nil {
+			return err
+		}
+	}
 
 	for _, conc := range o.Concurrency {
 		if conc >= 100 && o.Payload > highConcurrencyMaxPayload {
@@ -305,9 +400,63 @@ func writeResults(o blockOpts, p preset) error {
 	}
 	gen := generations(lines)
 	doc := newDocument(o, p)
+
+	// Blocks: their idle baselines and anchor cells. The reference anchor is
+	// the first good one in this file (the preset's start).
+	blocks := map[int]*blockNote{}
+	var blockOrder []int
+	blockOf := func(n int, at string) *blockNote {
+		b, ok := blocks[n]
+		if !ok {
+			b = &blockNote{Block: n, UTC: at}
+			blocks[n] = b
+			blockOrder = append(blockOrder, n)
+		}
+		return b
+	}
+	timedOut := map[int]bool{}
+	refP50 := 0.0
+	for i := range lines {
+		l := &lines[i]
+		switch l.Kind {
+		case "block":
+			blockOf(l.Block, l.At)
+		case "baseline":
+			if l.Baseline != nil {
+				b := blockOf(l.Block, l.At)
+				b.BaselineBusyCores = l.Baseline.BusyCores
+				b.BaselineStealPct = l.Baseline.StealPct
+				b.BaselineWindowS = l.Baseline.WindowS
+				b.BaselineWaitedS = l.Baseline.WaitedS
+				timedOut[l.Block] = l.Baseline.TimedOut
+			}
+		case "anchor":
+			b := blockOf(l.Block, l.At)
+			a := &anchorNote{}
+			if l.Result == nil || l.Result.Err != "" || l.Result.Latency.P50 <= 0 {
+				a.Err = "anchor cell failed"
+				if l.Result != nil && l.Result.Err != "" {
+					a.Err = l.Result.Err
+				}
+			} else {
+				a.P50 = l.Result.Latency.P50
+				if refP50 == 0 {
+					refP50 = a.P50
+				}
+				a.ReferenceP50 = refP50
+				a.DriftPct = 100 * (a.P50/refP50 - 1)
+				a.Flagged = math.Abs(a.DriftPct) > anchorDriftFlagPct
+			}
+			b.Anchor = a
+		}
+	}
+	for _, n := range blockOrder {
+		doc.Blocks = append(doc.Blocks, *blocks[n])
+	}
+
 	type agg struct {
-		first *logLine
-		reps  []logLine
+		reps   []logLine
+		extras []repExtra
 	}
 	cells := map[string]*agg{}
 	var order []string
@@ -342,15 +491,16 @@ func writeResults(o blockOpts, p preset) error {
 			}
 			a, ok := cells[l.Key]
 			if !ok {
-				a = &agg{first: l}
+				a = &agg{}
 				cells[l.Key] = a
 				order = append(order, l.Key)
 			}
 			a.reps = append(a.reps, *l)
+			a.extras = append(a.extras, repExtras(l, blocks[l.Block], timedOut[l.Block]))
 		}
 	}
 	for _, k := range order {
-		doc.Runs = append(doc.Runs, aggregate(cells[k].reps))
+		doc.Runs = append(doc.Runs, aggregate(cells[k].reps, cells[k].extras))
 	}
 	doc.Complete = missingCells(doc, o, p) == 0
 	b, err := json.MarshalIndent(doc, "", "  ")
@@ -358,6 +508,44 @@ func writeResults(o blockOpts, p preset) error {
 		return err
 	}
 	return os.WriteFile(o.Out, append(b, '\n'), 0o644)
+}
+
+// repExtra is the host evidence of one repetition, derived from its result
+// and its block's baseline and anchor.
+type repExtra struct {
+	otherBusyCores    float64
+	baselineBusyCores float64
+	anchorDriftPct    *float64
+	flags             []string
+}
+
+// repExtras computes a repetition's host evidence: the busy cores the
+// benchmark's own processes cannot account for (machine busy cores minus
+// cpu_us_per_op x rps), its block's baseline and anchor drift, and the
+// flags (other_load, steal, anchor_drift, baseline_wait_timeout).
+func repExtras(l *logLine, b *blockNote, baselineTimedOut bool) repExtra {
+	r := l.Result
+	e := repExtra{otherBusyCores: r.SystemCPUBusyCores - r.CPUUsPerOp*r.RPS/1e6, flags: []string{}}
+	if e.otherBusyCores > otherBusyCoresFlag {
+		e.flags = append(e.flags, "other_load")
+	}
+	if r.StealPct != nil && *r.StealPct > repStealFlagPct {
+		e.flags = append(e.flags, "steal")
+	}
+	if b != nil {
+		e.baselineBusyCores = b.BaselineBusyCores
+		if b.Anchor != nil && b.Anchor.Err == "" {
+			d := b.Anchor.DriftPct
+			e.anchorDriftPct = &d
+			if b.Anchor.Flagged {
+				e.flags = append(e.flags, "anchor_drift")
+			}
+		}
+	}
+	if baselineTimedOut {
+		e.flags = append(e.flags, "baseline_wait_timeout")
+	}
+	return e
 }
 
 func contains(xs []string, s string) bool {
@@ -369,8 +557,9 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-// aggregate takes the median of every figure across a cell's repetitions.
-func aggregate(reps []logLine) run {
+// aggregate takes the median of every figure across a cell's repetitions;
+// flags are the union and refused-stream counts the maximum.
+func aggregate(reps []logLine, extras []repExtra) run {
 	l := reps[0]
 	med := func(f func(cellResult) float64) float64 {
 		var xs []float64
@@ -379,11 +568,78 @@ func aggregate(reps []logLine) run {
 		}
 		return median(xs)
 	}
+	medPtr := func(f func(cellResult) *float64) *float64 {
+		var xs []float64
+		for _, r := range reps {
+			if v := f(*r.Result); v != nil {
+				xs = append(xs, *v)
+			}
+		}
+		if len(xs) == 0 {
+			return nil
+		}
+		m := median(xs)
+		return &m
+	}
+	medInt := func(f func(cellResult) *int) *int {
+		var xs []float64
+		for _, r := range reps {
+			if v := f(*r.Result); v != nil {
+				xs = append(xs, float64(*v))
+			}
+		}
+		if len(xs) == 0 {
+			return nil
+		}
+		m := int(median(xs))
+		return &m
+	}
+	maxU := func(f func(cellResult) *uint64) *uint64 {
+		var out *uint64
+		for _, r := range reps {
+			if v := f(*r.Result); v != nil && (out == nil || *v > *out) {
+				x := *v
+				out = &x
+			}
+		}
+		return out
+	}
 	var ops int64
 	var detail []repSummary
-	for _, r := range reps {
+	var others, baselines, drifts []float64
+	flagSet := map[string]bool{}
+	flagged := 0
+	for i, r := range reps {
 		ops += r.Result.Ops
-		detail = append(detail, repSummary{P50: r.Result.Latency.P50, P99: r.Result.Latency.P99, RPS: r.Result.RPS, At: r.At, Block: r.Block})
+		e := extras[i]
+		detail = append(detail, repSummary{
+			P50: r.Result.Latency.P50, P99: r.Result.Latency.P99, RPS: r.Result.RPS, At: r.At, Block: r.Block,
+			SystemCPUPercent: r.Result.SystemCPUPercent, SystemCPUBusyCores: r.Result.SystemCPUBusyCores, StealPct: r.Result.StealPct,
+			CPUUsPerOp: r.Result.CPUUsPerOp, OtherBusyCores: e.otherBusyCores, BaselineBusyCores: e.baselineBusyCores,
+			AnchorDriftPct: e.anchorDriftPct, Flags: e.flags, ClientThreads: r.Result.ClientThreads, ServerThreads: r.Result.ServerThreads,
+			Wake: r.Result.Wake, RefusedStreamsSent: r.Result.RefusedStreamsSent, RefusedStreamsReceived: r.Result.RefusedStreamsReceived,
+		})
+		others = append(others, e.otherBusyCores)
+		baselines = append(baselines, e.baselineBusyCores)
+		if e.anchorDriftPct != nil {
+			drifts = append(drifts, *e.anchorDriftPct)
+		}
+		for _, f := range e.flags {
+			flagSet[f] = true
+		}
+		if len(e.flags) > 0 {
+			flagged++
+		}
+	}
+	hostFlags := []string{}
+	for f := range flagSet {
+		hostFlags = append(hostFlags, f)
+	}
+	sort.Strings(hostFlags)
+	var drift *float64
+	if len(drifts) > 0 {
+		m := median(drifts)
+		drift = &m
 	}
 	// Configuration read-backs and wake data come from the repetition whose
 	// p50 is the median one.
@@ -392,6 +648,8 @@ func aggregate(reps []logLine) run {
 	mid := sorted[len(sorted)/2].Result
 	cpu := med(func(r cellResult) float64 { return r.CPUUsPerOp })
 	rss := med(func(r cellResult) float64 { return r.RSSPeakMB })
+	rssC := med(func(r cellResult) float64 { return r.RSSClientMB })
+	rssS := med(func(r cellResult) float64 { return r.RSSServerMB })
 	out := run{
 		Workload: l.Workload, Transport: l.Transport, PayloadBytes: l.Payload, Concurrency: l.Conc, Arm: l.Arm,
 		ConcurrencyModel: l.Model, Connections: connections(l.Model, l.Conc), SHMSingleStream: singleStream(l.Transport, l.Model),
@@ -411,22 +669,42 @@ func aggregate(reps []logLine) run {
 		MaxFrameBytes:      mid.MaxFrameBytes,
 		HTTP2:              mid.HTTP2,
 		Connect: connectStats{
-			Mode: mid.Connect.Mode, Connections: mid.Connect.Connections,
-			TotalMs: med(func(r cellResult) float64 { return r.Connect.TotalMs }),
-			P50Ms:   med(func(r cellResult) float64 { return r.Connect.P50Ms }),
-			P99Ms:   med(func(r cellResult) float64 { return r.Connect.P99Ms }),
-			MaxMs:   med(func(r cellResult) float64 { return r.Connect.MaxMs }),
+			Mode: mid.Connect.Mode, Connections: mid.Connect.Connections, Measures: mid.Connect.Measures,
+			TotalMs:      med(func(r cellResult) float64 { return r.Connect.TotalMs }),
+			P50Ms:        med(func(r cellResult) float64 { return r.Connect.P50Ms }),
+			P99Ms:        med(func(r cellResult) float64 { return r.Connect.P99Ms }),
+			MaxMs:        med(func(r cellResult) float64 { return r.Connect.MaxMs }),
+			ReadyTotalMs: med(func(r cellResult) float64 { return r.Connect.ReadyTotalMs }),
+			ReadyP50Ms:   med(func(r cellResult) float64 { return r.Connect.ReadyP50Ms }),
+			ReadyP99Ms:   med(func(r cellResult) float64 { return r.Connect.ReadyP99Ms }),
+			ReadyMaxMs:   med(func(r cellResult) float64 { return r.Connect.ReadyMaxMs }),
 		},
-		SHMImpl:           l.Impl,
-		Ops:               ops,
-		Wake:              mid.Wake,
-		RepetitionsDetail: detail,
+		StealPct:               medPtr(func(r cellResult) *float64 { return r.StealPct }),
+		OtherBusyCores:         median(others),
+		BaselineBusyCores:      median(baselines),
+		AnchorDriftPct:         drift,
+		HostFlags:              hostFlags,
+		HostFlaggedReps:        flagged,
+		ClientThreads:          medInt(func(r cellResult) *int { return r.ClientThreads }),
+		ServerThreads:          medInt(func(r cellResult) *int { return r.ServerThreads }),
+		RefusedStreamsSent:     maxU(func(r cellResult) *uint64 { return r.RefusedStreamsSent }),
+		RefusedStreamsReceived: maxU(func(r cellResult) *uint64 { return r.RefusedStreamsReceived }),
+		SHMImpl:                l.Impl,
+		Ops:                    ops,
+		Wake:                   mid.Wake,
+		RepetitionsDetail:      detail,
 	}
 	if cpu > 0 {
 		out.CPUUsPerOp = &cpu
 	}
 	if rss > 0 {
 		out.RSSPeakMB = &rss
+	}
+	if rssC > 0 {
+		out.RSSPeakMBClient = &rssC
+	}
+	if rssS > 0 {
+		out.RSSPeakMBServer = &rssS
 	}
 	return out
 }
@@ -493,7 +771,7 @@ func newDocument(o blockOpts, p preset) document {
 		Toolchain: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, CPU: detectCPU(),
 		Cores: cores, Threads: runtime.NumCPU(), Arm: o.Arm, ProcessModel: process,
 		ConcurrencyModels: map[string]string{
-			modelMultiplexed: "one client, one ClientConn and connection, N concurrent calls; SHM single-stream off; neither SHM (data segment MaxStreams: none declared) nor grpc-go's UDS server limits streams per connection, so all N calls are concurrent streams",
+			modelMultiplexed: "one client, one ClientConn and connection, N concurrent calls; SHM single-stream off. Equal arm: both transports limit a connection to 100 streams (SHM declares it in the data segment, UDS advertises SETTINGS_MAX_CONCURRENT_STREAMS) and above 100 calls the excess queue for stream slots. Default arm: library defaults, no limit in Go (all N calls are concurrent streams)",
 			modelClients:     "N ClientConns in one client process, each with its own connection and one call in flight; SHM single-stream on (shmsc.WithSingleStream); UDS one connection per ClientConn too",
 		},
 		ClientsRingBytesAtHighConcurrency: clientsRingHighConcurrency,
@@ -507,6 +785,29 @@ func newDocument(o blockOpts, p preset) document {
 		},
 		SystemCPUMethod:   systemCPUMethod,
 		SHMProfile:        p.record(),
+		ThroughputUnit:    "MiB/s (2^20 B), one direction",
+		Quiescence: map[string]any{
+			"other_busy_cores_threshold": otherBusyCoresFlag,
+			"anchor_drift_threshold_pct": anchorDriftFlagPct,
+			"anchor_cell":                "uds/unary/1B/c1/multiplexed",
+			"anchor_arm":                 armEqual,
+			"anchor_warmup_s":            anchorWarmupS,
+			"anchor_duration_s":          o.AnchorDurationS,
+			"baseline_window_s":          baselineWindowS,
+			"baseline_quiet_cores":       baselineQuietCores,
+			"baseline_quiet_steal_pct":   baselineQuietStealPct,
+			"max_wait_s":                 o.BaselineMaxWaitS,
+			"steal_flag_pct":             repStealFlagPct,
+			"notes": "At the start of every block: an idle baseline with no benchmark process running (waiting, at most max_wait_s, while it is above " +
+				"baseline_quiet_cores busy cores or baseline_quiet_steal_pct steal; then measuring anyway, flagged baseline_wait_timeout), then the anchor cell. " +
+				"Per repetition: other_busy_cores = system_cpu_busy_cores - cpu_us_per_op*rps/1e6 (busy cores the benchmark's own processes do not account for), " +
+				"flagged other_load above the threshold; steal above steal_flag_pct is flagged steal; a block whose anchor p50 drifts more than the threshold " +
+				"from this file's first anchor flags its repetitions anchor_drift. Compare runs only through within-cell SHM/UDS ratios.",
+		},
+		Blocks:            []blockNote{},
+		BaseTag:           baseTag,
+		CorePatched:       true,
+		CorePatches:       corePatches,
 		Skipped:           []string{},
 		Remeasured:        []remeasureNote{},
 		LeftoverSegments:  []string{},
@@ -516,6 +817,25 @@ func newDocument(o blockOpts, p preset) document {
 		HostNote:          o.HostNote,
 		ClockResolutionNs: clockResolutionNs(),
 	}
+}
+
+// baseTag is the upstream release the measured tree is based on.
+const baseTag = "v1.86.0"
+
+// corePatches lists what the measured tree changes in grpc-go core outside
+// the SHM transports' own packages (git diff v1.86.0 -- core). The HTTP/2
+// (UDS) send path takes upstream code: INLINE_TX is entered only for streams
+// that offer it, and the buffer pool, encode, unmarshal and connection
+// flow-control code are stock.
+var corePatches = []string{
+	"stream interfaces: core drives client/server transport streams through ClientStreamIface/ServerStreamIface (clientconn.go, server.go, stream.go, internal/transport) instead of the concrete *ClientStream/*ServerStream; the HTTP/2 streams implement them unchanged",
+	"internal/transport.ClientStream.ct and ServerStream.st are interfaces (the HTTP/2 transport is one implementation, the in-tree SHM transport the other): per-stream calls into the transport go through an interface",
+	"stream.go SendMsg (client and server): an INLINE_TX (WriteProto) block, entered only when the transport stream offers it (CanWriteProto, recorded once per stream; false for HTTP/2) and the codec is grpc-go's proto codec; bufferForRetryLocked tolerates a nil cleanup",
+	"transport selection: resolver.Address.TransportType and tagged accepted connections select a transport registered with experimental/transport (clientconn.go, server.go, internal/transport/d1_adapter.go); untagged connections use HTTP/2",
+	"connection-setup hooks for the in-tree SHM transport: ClientTransportProvider / ServerTransportProvider type assertions when a transport is created (http2_client.go, http2_server.go)",
+	"internal/transport.Stream carries fields used only by the SHM transport",
+	"an init() registering the in-tree shm resolver scheme (internal/transport/resolver.go)",
+	"benchmark/stats: a Transport feature dimension for benchmain",
 }
 
 // remeasure starts a new generation for the given cells (both transports);

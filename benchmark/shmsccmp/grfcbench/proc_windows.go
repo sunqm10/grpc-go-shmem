@@ -78,3 +78,6 @@ func selfPeakRSS() (uint64, error) {
 	}
 	return uint64(mc.peakWorkingSetSize), nil
 }
+
+// selfThreads is not implemented on Windows.
+func selfThreads() int { return -1 }

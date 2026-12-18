@@ -26,7 +26,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const systemCPUMethod = "GetSystemTimes, busy percent of all logical CPUs over the measurement window"
+const systemCPUMethod = "GetSystemTimes over the measurement window: system_cpu_percent is busy time as a percent of all logical CPUs' time; Windows reports no steal (steal_pct null)"
 
 var procGetSystemTimes = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemTimes")
 
@@ -46,12 +46,12 @@ func sampleSystemCPU() (sysCPUSample, error) {
 	return sysCPUSample{idle: ft(idle), total: ft(kernel) + ft(user)}, nil
 }
 
-// busyPercent is the share of all logical CPUs' time between two samples
-// that was not idle.
-func busyPercent(a, b sysCPUSample) float64 {
+// cpuShares returns the share of all logical CPUs' time between two samples
+// that was not idle, and no steal figure (Windows has none).
+func cpuShares(a, b sysCPUSample) (busy float64, steal *float64) {
 	total := float64(b.total - a.total)
 	if total <= 0 {
-		return 0
+		return 0, nil
 	}
-	return 100 * (1 - float64(b.idle-a.idle)/total)
+	return 100 * (1 - float64(b.idle-a.idle)/total), nil
 }

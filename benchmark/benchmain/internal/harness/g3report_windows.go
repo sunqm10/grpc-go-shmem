@@ -32,12 +32,15 @@ var procGetSystemTimes = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSy
 func ftU64(f windows.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
 
 // systemCPUTimes returns machine-wide idle and total CPU time (100 ns units);
-// GetSystemTimes' kernel time includes idle.
-func systemCPUTimes() (idle, total uint64) {
+// GetSystemTimes' kernel time includes idle. Windows reports no steal.
+func systemCPUTimes() cpuTimes {
 	var i, k, u windows.Filetime
 	procGetSystemTimes.Call(uintptr(unsafe.Pointer(&i)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
-	return ftU64(i), ftU64(k) + ftU64(u)
+	return cpuTimes{idle: ftU64(i), total: ftU64(k) + ftU64(u)}
 }
+
+// processThreads is not implemented on Windows.
+func processThreads() int { return -1 }
 
 func processCPUTime() time.Duration {
 	var c, e, k, u windows.Filetime

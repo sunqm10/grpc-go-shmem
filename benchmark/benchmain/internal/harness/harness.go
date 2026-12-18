@@ -401,16 +401,18 @@ func makeClients(bf stats.Features) ([]testgrpc.BenchmarkServiceClient, func()) 
 
 	// Server stream limit: benchmain allows one stream of headroom over the
 	// callers unless -maxConcurrentStreams pins it (the gRFC G3 equal arm pins
-	// UDS to the SHM/H2-1 profile's 100 per connection).
+	// both transports to 100 per connection; a registered transport that
+	// cannot advertise the server option to its clients, like shmsc, also
+	// reads the flag to declare the limit itself).
 	if *maxConcurrentStreamsFlag > 0 {
 		sopts = append(sopts, grpc.MaxConcurrentStreams(uint32(*maxConcurrentStreamsFlag)))
 	} else {
 		sopts = append(sopts, grpc.MaxConcurrentStreams(uint32(bf.MaxConcurrentCalls+1)))
 	}
 	// Explicit HTTP/2 windows, both sides. Setting either one turns off
-	// grpc-go's BDP-based dynamic window. They apply to whichever transport
-	// runs; a registered transport may honour them (the shmsc plugin does), so
-	// a driver that wants a transport at its own defaults leaves them unset.
+	// grpc-go's BDP-based dynamic window. They are passed to whichever
+	// transport runs; the shmsc plugin does not apply them (its SHM/H2-1
+	// profile fixes the windows on both peers), so they only change HTTP/2.
 	if *initialWindowSizeFlag > 0 {
 		opts = append(opts, grpc.WithInitialWindowSize(int32(*initialWindowSizeFlag)))
 		sopts = append(sopts, grpc.InitialWindowSize(int32(*initialWindowSizeFlag)))

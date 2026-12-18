@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -119,6 +120,24 @@ type serverStat struct {
 	cpu        time.Duration
 	rss        uint64
 	wake, wait uint64
+	threads    int // peak since READY; -1 where unsupported
+	counters   runtimeCounters
+}
+
+// runtimeCounters mirrors shmsc.RuntimeCounters for decoding the server's
+// STAT line and recording either process.
+type runtimeCounters struct {
+	MaxDataFrameReceivedClientToServer uint64
+	MaxDataFrameReceivedServerToClient uint64
+	WindowUpdatesSent                  uint64
+	WindowGrownBytes                   uint64
+	PreCreditBytes                     uint64
+	PingsReceived                      uint64
+	BDPPingsSent                       uint64
+	BDPUpdatesApplied                  uint64
+	RefusedStreamsSent                 uint64
+	RefusedStreamsReceived             uint64
+	DeclaredMaxStreamsSeen             uint32
 }
 
 func (sp *serverProc) stat() (serverStat, error) {
@@ -127,14 +146,19 @@ func (sp *serverProc) stat() (serverStat, error) {
 	}
 	for sp.out.Scan() {
 		f := strings.Fields(sp.out.Text())
-		if len(f) != 5 || f[0] != "STAT" {
+		if len(f) != 7 || f[0] != "STAT" {
 			continue
 		}
 		cpu, _ := strconv.ParseFloat(f[1], 64)
 		rss, _ := strconv.ParseUint(f[2], 10, 64)
 		wake, _ := strconv.ParseUint(f[3], 10, 64)
 		wait, _ := strconv.ParseUint(f[4], 10, 64)
-		return serverStat{time.Duration(cpu * float64(time.Second)), rss, wake, wait}, nil
+		threads, _ := strconv.Atoi(f[5])
+		st := serverStat{cpu: time.Duration(cpu * float64(time.Second)), rss: rss, wake: wake, wait: wait, threads: threads}
+		if err := json.Unmarshal([]byte(f[6]), &st.counters); err != nil {
+			return serverStat{}, fmt.Errorf("server STAT counters: %v", err)
+		}
+		return st, nil
 	}
 	return serverStat{}, fmt.Errorf("server closed before STAT reply")
 }
@@ -192,7 +216,10 @@ func probe(ctx context.Context, c cellConfig, addr string) (map[string]any, erro
 
 // shmHTTP2 builds the http2 block for SHM from both processes' own reports.
 // Data in each direction is governed by the receiver's window and bounded
-// by the sender's frame size.
+// by the sender's frame size. The configured values come from each
+// process's settings; runtime evidence (largest DATA frame actually
+// received, window growth, pre-credit, WINDOW_UPDATEs, BDP) is added by
+// addSHMRuntime from the receiver of each direction.
 func shmHTTP2(c cellConfig, client, server map[string]any) map[string]any {
 	num := func(m map[string]any, k string) any {
 		if v, ok := m[k]; ok {
@@ -218,11 +245,46 @@ func shmHTTP2(c cellConfig, client, server map[string]any) map[string]any {
 		"max_concurrent_streams_per_connection": streams,
 		"hpack_dynamic_table":                   profileHPACKTable,
 		"in_shm_h2_profile":                     num(client, "InSHMH2Profile"),
-		"notes": "SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings, read from the variables " +
-			"the transport consults); there is no SETTINGS exchange, nothing is negotiated. max_frame is the largest " +
-			"DATA frame payload the sender emits, not an internal chunking budget. max_concurrent_streams_per_connection " +
-			"is the data segment's MaxStreams as declared by the listener (null = no limit declared, the default; 1 in single-stream mode).",
+		"notes": "Configured SHM/H2-1 values as reported by each process's transport (shmsc.CurrentSettings); there is no " +
+			"SETTINGS exchange, nothing is negotiated. max_frame is the sender's DATA frame cap. Runtime evidence per " +
+			"direction, from that direction's receiver process (shmsc.CurrentRuntimeCounters, cumulative over probe, " +
+			"warm-up and measurement): largest_data_frame_sent (the largest DATA frame received), window_grown_bytes, " +
+			"precredit_bytes, window_updates_sent, bdp_pings_sent, bdp_updates_applied. " +
+			"max_concurrent_streams_per_connection is the MaxStreams the client read from the data segment " +
+			"(null = no limit declared; 1 in single-stream mode, which the CONNECT exchange sets).",
 	}
+}
+
+// addSHMRuntime adds the receivers' runtime counters to an SHM http2 block:
+// client-to-server data is received by the server, server-to-client data
+// by the client.
+func addSHMRuntime(h2 map[string]any, c cellConfig, client, server runtimeCounters) {
+	dir := func(k string, recv runtimeCounters, largest uint64) {
+		m, _ := h2[k].(map[string]any)
+		if m == nil {
+			return
+		}
+		m["largest_data_frame_sent"] = largest
+		m["window_grown_bytes"] = recv.WindowGrownBytes
+		m["precredit_bytes"] = recv.PreCreditBytes
+		m["window_updates_sent"] = recv.WindowUpdatesSent
+		m["bdp_pings_sent"] = recv.BDPPingsSent
+		m["bdp_updates_applied"] = recv.BDPUpdatesApplied
+	}
+	dir("client_to_server", server, server.MaxDataFrameReceivedClientToServer)
+	dir("server_to_client", client, client.MaxDataFrameReceivedServerToClient)
+	if !singleStream(c.Transport, c.Model) {
+		h2["max_concurrent_streams_per_connection"] = declaredStreams(client.DeclaredMaxStreamsSeen)
+	}
+}
+
+// declaredStreams maps a segment's MaxStreams (0 or 0xFFFFFFFF: none
+// declared) to the record (null: no limit).
+func declaredStreams(n uint32) any {
+	if n == 0 || n == ^uint32(0) {
+		return nil
+	}
+	return n
 }
 
 func toMap(v any) map[string]any {
@@ -232,8 +294,23 @@ func toMap(v any) map[string]any {
 	return m
 }
 
-// connectAll opens n ClientConns at once and records how long each took to
-// reach READY, outside the call latency.
+// nearestRank returns element ceil(q*n)-1 of sorted durations (the .NET
+// harness's percentile pick).
+func nearestRank(sorted []time.Duration, q float64) time.Duration {
+	n := len(sorted)
+	i := int(math.Ceil(q*float64(n))) - 1
+	if i < 0 {
+		i = 0
+	}
+	if i >= n {
+		i = n - 1
+	}
+	return sorted[i]
+}
+
+// connectAll opens n ClientConns at once and records, outside the call
+// latency, how long each took to complete its first call (an empty unary
+// call, as the .NET harness measures it) and to reach READY.
 func connectAll(ctx context.Context, c cellConfig, addr string, n int) ([]*grpc.ClientConn, connectStats, error) {
 	conns := make([]*grpc.ClientConn, n)
 	for i := range conns {
@@ -249,9 +326,11 @@ func connectAll(ctx context.Context, c cellConfig, addr string, n int) ([]*grpc.
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	durs := make([]time.Duration, n)
+	ready := make([]time.Duration, n)
 	errs := make([]error, n)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
+	empty := &testpb.SimpleRequest{}
 	for i, cc := range conns {
 		wg.Add(1)
 		go func(i int, cc *grpc.ClientConn) {
@@ -273,6 +352,11 @@ func connectAll(ctx context.Context, c cellConfig, addr string, n int) ([]*grpc.
 					return
 				}
 			}
+			ready[i] = time.Duration(tickToNs(nowTick() - t0))
+			if _, err := testgrpc.NewBenchmarkServiceClient(cc).UnaryCall(cctx, empty); err != nil {
+				errs[i] = fmt.Errorf("connection %d: first call: %v", i, err)
+				return
+			}
 			durs[i] = time.Duration(tickToNs(nowTick() - t0))
 		}(i, cc)
 	}
@@ -280,6 +364,10 @@ func connectAll(ctx context.Context, c cellConfig, addr string, n int) ([]*grpc.
 	close(start)
 	wg.Wait()
 	total := time.Duration(tickToNs(nowTick() - t0))
+	readyTotal := time.Duration(0)
+	for _, d := range ready {
+		readyTotal = max(readyTotal, d)
+	}
 	for _, e := range errs {
 		if e != nil {
 			for _, cc := range conns {
@@ -289,11 +377,13 @@ func connectAll(ctx context.Context, c cellConfig, addr string, n int) ([]*grpc.
 		}
 	}
 	sort.Slice(durs, func(i, j int) bool { return durs[i] < durs[j] })
+	sort.Slice(ready, func(i, j int) bool { return ready[i] < ready[j] })
 	ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
-	pick := func(q float64) time.Duration { return durs[int(q*float64(n-1))] }
 	return conns, connectStats{
 		Mode: "concurrent", Connections: n, TotalMs: ms(total),
-		P50Ms: ms(pick(0.5)), P99Ms: ms(pick(0.99)), MaxMs: ms(durs[n-1]),
+		P50Ms: ms(nearestRank(durs, 0.5)), P99Ms: ms(nearestRank(durs, 0.99)), MaxMs: ms(durs[n-1]),
+		Measures:     connectMeasures,
+		ReadyTotalMs: ms(readyTotal), ReadyP50Ms: ms(nearestRank(ready, 0.5)), ReadyP99Ms: ms(nearestRank(ready, 0.99)), ReadyMaxMs: ms(ready[n-1]),
 	}, nil
 }
 
@@ -359,7 +449,9 @@ func runCell(ctx context.Context, c cellConfig) (cellResult, error) {
 	if err != nil {
 		return cellResult{}, err
 	}
+	threads := startThreadSampler()
 	d, err := drive(ctx, c, clients, c.DurationS, true)
+	clientThreads := threads.end()
 	if err != nil {
 		return cellResult{}, fmt.Errorf("measure: %w", err)
 	}
@@ -371,6 +463,7 @@ func runCell(ctx context.Context, c cellConfig) (cellResult, error) {
 		return cellResult{}, err
 	}
 	crss, _ := selfPeakRSS()
+	cc := runtimeCounters(shmRuntimeCounters())
 
 	res := cellResult{
 		Connect:     cstats,
@@ -385,21 +478,32 @@ func runCell(ctx context.Context, c cellConfig) (cellResult, error) {
 		return res, fmt.Errorf("no calls completed")
 	}
 	cpu := (cu1 - cu0) + (cs1 - cs0) + (st1.cpu - st0.cpu)
-	busy := busyPercent(sys0, sys1)
+	busy, steal := cpuShares(sys0, sys1)
 	res.Ops = d.ops
 	res.ElapsedS = d.elapsed.Seconds()
 	res.Latency = summarize(d.recorders, float64(d.totalLatency)/float64(d.ops))
 	res.RPS = float64(d.ops) / d.elapsed.Seconds()
-	res.ThroughputMBPerS = res.RPS * float64(c.Payload) / 1e6
+	res.ThroughputMBPerS = res.RPS * float64(c.Payload) / (1 << 20)
 	res.CPUUsPerOp = float64(cpu.Microseconds()) / float64(d.ops)
-	res.RSSPeakMB = float64(max(crss, st1.rss)) / (1 << 20)
+	res.RSSClientMB = float64(crss) / (1 << 20)
+	res.RSSServerMB = float64(st1.rss) / (1 << 20)
+	res.RSSPeakMB = res.RSSClientMB + res.RSSServerMB
 	res.SystemCPUPercent = busy
 	res.SystemCPUBusyCores = busy / 100 * float64(runtime.NumCPU())
+	res.StealPct = steal
+	res.ClientThreads = clientThreads
+	if st1.threads >= 0 {
+		n := st1.threads
+		res.ServerThreads = &n
+	}
 
 	if c.Transport == transportSHM {
 		s := shmSettings()
 		res.StreamWindowBytes = s.StreamWindow
 		res.MaxFrameBytes = s.MaxFrame
+		addSHMRuntime(h2, c, cc, st1.counters)
+		sent, recv := st1.counters.RefusedStreamsSent, cc.RefusedStreamsReceived
+		res.RefusedStreamsSent, res.RefusedStreamsReceived = &sent, &recv
 		res.Wake = map[string]any{
 			"configured":                s.WakeMechanism,
 			"spin_iterations":           s.SpinIterations,
@@ -408,12 +512,19 @@ func runCell(ctx context.Context, c cellConfig) (cellResult, error) {
 			"server_eventfd_wake_calls": st1.wake - st0.wake,
 			"server_eventfd_wait_calls": st1.wait - st0.wait,
 		}
-		if s.WakeMechanism == "eventfd" {
+		switch s.WakeMechanism {
+		case "eventfd":
 			if cw1-cw0+cwt1-cwt0+st1.wake-st0.wake+st1.wait-st0.wait == 0 {
-				res.Wake["observed"] = "futex (no eventfd syscalls during the window)"
+				res.Wake["observed"] = "futex"
+				res.Err = "SHM wake mechanism observed futex (no eventfd syscalls during the window), configured eventfd: the Linux contract requires eventfd"
 			} else {
 				res.Wake["observed"] = "eventfd"
 			}
+		default:
+			// Windows named events (and the futex fallback where eventfd
+			// is off) are not instrumented: observed is the configured one.
+			res.Wake["observed"] = s.WakeMechanism
+			res.Wake["observed_basis"] = "configured; this wake path has no syscall counters"
 		}
 	} else if h2 != nil {
 		if c2s, ok := h2["client_to_server"].(map[string]any); ok {

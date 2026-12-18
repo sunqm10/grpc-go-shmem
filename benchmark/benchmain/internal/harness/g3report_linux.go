@@ -29,29 +29,51 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// systemCPUTimes returns machine-wide idle (idle+iowait) and total CPU time
-// in jiffies from the aggregate cpu line of /proc/stat.
-func systemCPUTimes() (idle, total uint64) {
+// systemCPUTimes returns machine-wide idle (idle+iowait), steal and total CPU
+// time in jiffies from the aggregate cpu line of /proc/stat.
+func systemCPUTimes() cpuTimes {
 	b, err := os.ReadFile("/proc/stat")
 	if err != nil {
-		return 0, 0
+		return cpuTimes{}
 	}
 	line, _, _ := strings.Cut(string(b), "\n")
 	f := strings.Fields(line)
 	if len(f) < 5 || f[0] != "cpu" {
-		return 0, 0
+		return cpuTimes{}
 	}
+	var t cpuTimes
+	t.stealKnown = true
 	for i, v := range f[1:] {
 		if i >= 8 { // guest fields are already in user/nice
 			break
 		}
 		n, _ := strconv.ParseUint(v, 10, 64)
-		total += n
-		if i == 3 || i == 4 {
-			idle += n
+		t.total += n
+		switch i {
+		case 3, 4: // idle, iowait
+			t.idle += n
+		case 7: // steal
+			t.steal += n
 		}
 	}
-	return idle, total
+	return t
+}
+
+// processThreads returns the process's current OS thread count.
+func processThreads() int {
+	b, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return -1
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "Threads:"); ok {
+			n, err := strconv.Atoi(strings.TrimSpace(rest))
+			if err == nil {
+				return n
+			}
+		}
+	}
+	return -1
 }
 
 func processCPUTime() time.Duration {
