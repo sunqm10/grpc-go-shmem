@@ -117,6 +117,7 @@ func runOfficialRep(ctx context.Context, o blockOpts, c cellConfig) cellResult {
 	var res cellResult
 	var window []string
 	var counters *runtimeCounters
+	var wakeLine []string
 	fl := func(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }
 	sc := bufio.NewScanner(&stdout)
 	sc.Buffer(make([]byte, 0, 1<<16), 1<<20)
@@ -135,6 +136,8 @@ func runOfficialRep(ctx context.Context, o blockOpts, c cellConfig) cellResult {
 				return cellResult{Err: "benchmain G3SHM line: " + err.Error()}
 			}
 			counters = &rc
+		case len(f) == 4 && f[0] == "G3WAKE":
+			wakeLine = f
 		}
 	}
 	if window == nil {
@@ -213,6 +216,28 @@ func runOfficialRep(ctx context.Context, o blockOpts, c cellConfig) cellResult {
 			}
 			sent, recv := counters.RefusedStreamsSent, counters.RefusedStreamsReceived
 			res.RefusedStreamsSent, res.RefusedStreamsReceived = &sent, &recv
+		}
+		if wakeLine != nil {
+			wake, _ := strconv.ParseUint(wakeLine[2], 10, 64)
+			wait, _ := strconv.ParseUint(wakeLine[3], 10, 64)
+			res.Wake = map[string]any{
+				"configured": wakeLine[1], "spin_iterations": s.SpinIterations,
+				"process_eventfd_wake_calls": wake, "process_eventfd_wait_calls": wait,
+				"counts_basis": "benchmain process lifetime (client and server in one process)",
+			}
+			if wakeLine[1] == "eventfd" {
+				if wake+wait == 0 {
+					res.Wake["observed"] = "futex"
+					res.Err = "SHM wake mechanism observed futex (no eventfd syscalls in the benchmain process), configured eventfd: the Linux contract requires eventfd"
+				} else {
+					res.Wake["observed"] = "eventfd"
+				}
+			} else {
+				res.Wake["observed"] = wakeLine[1]
+				res.Wake["observed_basis"] = "configured; this wake path has no syscall counters"
+			}
+		} else if c.Impl == implPlugin {
+			return cellResult{Err: "benchmain printed no G3WAKE line"}
 		}
 	} else {
 		sw, cw, dyn := h2DefaultWindow, h2DefaultWindow, true

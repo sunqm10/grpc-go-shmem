@@ -33,8 +33,10 @@
 // connection's data segment (shmsc.ListenOptions.MaxStreams) so clients queue
 // above it instead of being refused.
 //
-// With -g3report, a G3SHM line with the plugin's runtime counters
-// (shmsc.CurrentRuntimeCounters, JSON) is printed when the run ends.
+// With -g3report, when the run ends: a G3SHM line with the plugin's runtime
+// counters (shmsc.CurrentRuntimeCounters, JSON) and a G3WAKE line with the
+// configured wake mechanism and this process's eventfd wake and wait syscall
+// counts (Linux; 0 elsewhere).
 //
 // Ring size. Each connection's data segment holds two rings. The default
 // (64 MiB per ring) is used up to 99 connections; from 100 connections the
@@ -125,6 +127,8 @@ func main() {
 			log.Fatalf("encoding runtime counters: %v", err)
 		}
 		fmt.Printf("G3SHM %s\n", b)
+		wake, wait := shmsc.WakeSyscalls()
+		fmt.Printf("G3WAKE %s %d %d\n", shmsc.CurrentSettings().WakeMechanism, wake, wait)
 	}
 }
 
