@@ -306,7 +306,11 @@ func runFCWorkload(t *testing.T, c testpb.BenchmarkServiceClient, sizes []int, c
 			t.FailNow()
 		}
 	}
-	if el := time.Since(start); el > deadline/4 {
+	// The quarter-deadline bound catches a window that stalls until some
+	// slow recovery path rescues it. Under the race detector the workload
+	// alone runs several times slower (5-10 s on a WSL2 guest, the same
+	// before and after round 4), so there only the deadline applies.
+	if el := time.Since(start); el > deadline/4 && !raceEnabled {
 		t.Errorf("workload took %v, more than a quarter of its %v deadline", el, deadline)
 	} else {
 		t.Logf("workload completed in %v", el)
